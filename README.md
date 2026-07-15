@@ -89,11 +89,11 @@ OPENAI_MODEL=gpt-5.6-terra
 
 先在 ewant 課程列表手動點入「進入課程」。
 
-![進入課程示意圖](docs/images/course-entry.svg)
+![進入課程示意圖](docs/images/course-entry-v2.svg)
 
 進入課程後，點選左側選單中的「課程地圖」。
 
-![課程地圖選單示意圖](docs/images/course-map-menu.svg)
+![課程地圖選單示意圖](docs/images/course-map-menu-v2.svg)
 
 進入課程地圖後，把瀏覽器網址列的網址貼到 `course_url`。
 
@@ -119,7 +119,7 @@ OPENAI_MODEL=gpt-5.6-terra
 4. 登入完成後回到 PowerShell 按 Enter。
 5. 登入狀態會儲存在 `data/session/storage_state.json`。
 
-![管理者專用登入頁，請點擊紅框內的 ewant 按鈕](docs/images/ewant-general-login.svg)
+![管理者專用登入頁，請點擊紅框內的 ewant 按鈕](docs/images/ewant-general-login-v2.svg)
 
 
 ## 跑完整流程（含 AI 答案建議）
