@@ -139,7 +139,13 @@ def download_audio_with_ytdlp(url: str, output_dir: Path) -> Path:
         str(template),
         url,
     ]
-    subprocess.run(command, check=True)
+    try:
+        subprocess.run(command, check=True)
+    except subprocess.CalledProcessError as exc:
+        raise RuntimeError(
+            "yt-dlp audio download failed. YouTube may be blocking this video "
+            "(for example HTTP 403), or yt-dlp may need to be updated."
+        ) from exc
     candidates = sorted(output_dir.glob("audio.*"), key=lambda path: path.stat().st_mtime, reverse=True)
     if not candidates:
         raise RuntimeError(f"yt-dlp finished but no audio file was found in {output_dir}")
@@ -239,6 +245,38 @@ def transcribe_from_audio(url: str, output_dir: Path, args) -> tuple[str, list[d
     return text, segments, audio_path
 
 
+def failed_transcript_result(
+    section: str | None,
+    title: str,
+    youtube_id: str,
+    url: str,
+    output_dir: Path,
+    args,
+    exc: Exception,
+) -> YoutubeTranscriptResult:
+    message = str(exc).strip() or exc.__class__.__name__
+    source = "audio_download_failed" if "yt-dlp" in message.lower() else "audio_transcription_failed"
+    text = (
+        "此影片無法完成逐字稿轉錄，因此完整流程已略過這支影片並繼續處理其他內容。\n\n"
+        f"失敗原因：{message}\n\n"
+        "可嘗試稍後重跑、更新 yt-dlp，或移除 --allow-audio-download 改為只使用 YouTube 字幕。"
+    )
+    return YoutubeTranscriptResult(
+        section=section,
+        title=title,
+        youtube_id=youtube_id,
+        url=url,
+        output_dir=str(output_dir),
+        source=source,
+        engine=args.engine,
+        model=args.model,
+        language=args.language,
+        text=text,
+        segments=[],
+        created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+    )
+
+
 def write_result(result: YoutubeTranscriptResult) -> None:
     output_dir = Path(result.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -335,7 +373,16 @@ def transcribe_one(section: str | None, title: str, youtube_id: str, args) -> Yo
         write_result(result)
         return result
 
-    text, segments, audio_path = transcribe_from_audio(url, output_dir, args)
+    try:
+        text, segments, audio_path = transcribe_from_audio(url, output_dir, args)
+    except Exception as exc:
+        if args.stop_on_transcribe_error:
+            raise
+        result = failed_transcript_result(section, title, youtube_id, url, output_dir, args, exc)
+        write_result(result)
+        print(f"Warning: failed to transcribe {title} ({youtube_id}): {exc}")
+        return result
+
     result = YoutubeTranscriptResult(
         section=section,
         title=title,
@@ -367,6 +414,7 @@ def main() -> int:
     parser.add_argument("--language", default="zh")
     parser.add_argument("--auto-chunk", action=argparse.BooleanOptionalAction, default=True, help="Split audio and retry when a transcription request is too large.")
     parser.add_argument("--chunk-seconds", type=int, default=600, help="Chunk length used by --auto-chunk.")
+    parser.add_argument("--stop-on-transcribe-error", action="store_true", help="Stop the whole run if one video cannot be transcribed.")
     args = parser.parse_args()
 
     args.output_dir = args.output_dir.resolve()

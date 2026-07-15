@@ -874,11 +874,22 @@ def find_section_dir_for_quiz(quiz_path: Path) -> Path:
     return quiz_path.parent
 
 
+def is_failed_transcript(path: Path) -> bool:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return False
+    source = str(raw.get("source") or "").lower()
+    return source in {"needs_audio", "audio_download_failed", "audio_transcription_failed"} or source.endswith("_failed")
+
+
 def find_transcript_files(section_dir: Path) -> list[Path]:
     files: list[Path] = []
     for path in section_dir.rglob("transcript.json"):
         lowered_parts = {part.lower() for part in path.parts}
         if "quiz_navigation_qa" in lowered_parts or "quizzes" in lowered_parts:
+            continue
+        if is_failed_transcript(path):
             continue
         files.append(path)
     return sorted(files, key=lambda path: str(path).lower())

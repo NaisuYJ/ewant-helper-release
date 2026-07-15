@@ -283,6 +283,20 @@ python -m venv .venv
 .\.venv\Scripts\python.exe run_weekly.py --weekly
 ```
 
+### YouTube 轉錄出現 `HTTP Error 403: Forbidden`
+
+這通常是 YouTube 暫時阻擋該影片的音訊下載，或本機的 `yt-dlp` 需要更新。
+
+目前完整流程會自動略過該影片、保留失敗原因，並繼續處理其他影片與測驗。失敗紀錄會出現在該影片資料夾的 `transcript.md` / `transcript.json`。
+
+若很多影片都失敗，可先更新套件後再重跑：
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -U yt-dlp
+```
+
+如果只想使用 YouTube 既有字幕，不下載音訊，執行完整流程時可移除 `--allow-audio-download`。
+
 ### 沒有產生答案檔
 
 請確認：
