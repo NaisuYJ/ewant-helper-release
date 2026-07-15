@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from pathlib import Path
 from typing import Iterable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from bs4 import BeautifulSoup
 from markdownify import markdownify as md
@@ -126,7 +126,10 @@ def save_session(context, config: dict) -> None:
 
 def configured_course_url(config: dict) -> str | None:
     course_url = str(config.get("course_url", "")).strip()
-    if not course_url or course_url == "PASTE_COURSE_URL_HERE":
+    if not course_url or course_url.startswith("PASTE_") or course_url.startswith("請"):
+        return None
+    parsed = urlparse(course_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
         return None
     return course_url
 

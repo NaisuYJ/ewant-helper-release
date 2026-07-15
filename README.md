@@ -111,6 +111,8 @@ OPENAI_MODEL=gpt-5.6-terra
 .\.venv\Scripts\python.exe run_weekly.py --login
 ```
 
+如果你還沒設定 `course_url`，這個指令會先開啟 ewant 首頁讓你登入。登入完成後，請再回來設定 `config.json` 的 `course_url` 和 `course_name`，否則無法抓課程資料。
+
 流程：
 
 1. 瀏覽器會自動開啟 ewant。
