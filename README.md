@@ -134,7 +134,7 @@ OPENAI_MODEL=gpt-5.6-terra
 
 執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`，不能保留 `PASTE_EWANT_COURSE_MAP_URL_HERE` 或 `PASTE_FULL_COURSE_NAME_HERE`。
 
-**重要：此流程全程自動化，不須操作。**
+**重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。**
 
 ```powershell
 .\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both
