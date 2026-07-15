@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from run_weekly import ROOT, load_config, slugify
+from run_weekly import ROOT, configured_course_url, load_config, slugify
 
 
 DEFAULT_QUIZ_AI_MODEL = "gpt-4.1-mini"
@@ -904,6 +904,16 @@ def main() -> int:
 
     config = load_config()
     if not args.skip_fetch:
+        if not configured_course_url(config):
+            print("Error: config.json has not been configured yet.")
+            print("")
+            print("Please edit config.json before running the full pipeline:")
+            print('  "course_url": "paste the ewant course map URL here"')
+            print('  "course_name": "paste the full course name here"')
+            print("")
+            print("You can still run login first with:")
+            print("  .\\.venv\\Scripts\\python.exe run_weekly.py --login")
+            return 1
         run_step([sys.executable, "run_weekly.py", "--weekly"])
 
     week_dir = args.week_dir.resolve() if args.week_dir else latest_week_dir(config)
