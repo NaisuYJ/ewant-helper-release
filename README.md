@@ -14,7 +14,7 @@
 第一次使用時，請先建立虛擬環境 `.venv`。
 
 ```powershell
-cd D:\Codex\ewant-helper-release
+cd <下載後的 ewant-helper-release 資料夾>
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 .\.venv\Scripts\python.exe -m playwright install chromium

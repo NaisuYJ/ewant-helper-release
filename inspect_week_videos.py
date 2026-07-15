@@ -297,7 +297,7 @@ def main() -> int:
         print(str(exc))
         print("")
         print("Please generate course_map.md first:")
-        print("  cd D:\\Codex\\SOS\\ewant-helper")
+        print("  cd <your downloaded ewant-helper-release folder>")
         print("  .\\.venv\\Scripts\\python.exe run_weekly.py --weekly")
         print("")
         print("Then run this command again:")
