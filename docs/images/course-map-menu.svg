@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="360" height="700" viewBox="0 0 360 700" role="img" aria-label="左側選單課程地圖示意圖">
+  <rect width="360" height="700" fill="#f8f9fb"/>
+  <rect x="10" y="18" width="340" height="61" fill="#bfbfbf" stroke="#999"/>
+  <text x="36" y="55" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">課程資訊</text>
+  <rect x="10" y="79" width="340" height="62" fill="#fff" stroke="#ddd"/>
+  <text x="46" y="117" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">課程綱要</text>
+  <rect x="10" y="141" width="340" height="62" fill="#bfbfbf" stroke="#999"/>
+  <text x="36" y="180" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">內容管理</text>
+  <rect x="10" y="203" width="340" height="61" fill="#fff" stroke="#ddd"/>
+  <text x="46" y="241" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">公告</text>
+  <rect x="10" y="264" width="340" height="61" fill="#fff8d8" stroke="#f0a500" stroke-width="3"/>
+  <text x="46" y="302" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" font-weight="700" fill="#005ca8">課程地圖</text>
+  <text x="165" y="302" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="18" fill="#d35400">← 點這裡</text>
+  <rect x="10" y="325" width="340" height="61" fill="#fff" stroke="#ddd"/>
+  <text x="46" y="363" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">影音</text>
+  <rect x="10" y="386" width="340" height="61" fill="#fff" stroke="#ddd"/>
+  <text x="46" y="424" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">作業測驗</text>
+  <rect x="10" y="447" width="340" height="61" fill="#fff" stroke="#ddd"/>
+  <text x="46" y="485" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">教材及問卷</text>
+  <rect x="10" y="508" width="340" height="61" fill="#fff" stroke="#ddd"/>
+  <text x="46" y="546" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">討論區</text>
+  <rect x="10" y="570" width="340" height="61" fill="#bfbfbf" stroke="#999"/>
+  <text x="36" y="608" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">學習管理</text>
+  <rect x="10" y="631" width="340" height="61" fill="#bfbfbf" stroke="#999"/>
+  <text x="36" y="669" font-family="'Microsoft JhengHei', Arial, sans-serif" font-size="20" fill="#005ca8">操作手冊</text>
+</svg>

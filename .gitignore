@@ -1,0 +1,11 @@
+.env
+.venv/
+data/
+media/
+transcripts/
+transcripts_youtube/
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache/

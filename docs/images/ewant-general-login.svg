@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="980" viewBox="0 0 760 980" role="img" aria-labelledby="title desc">
+  <title id="title">ewant general login button</title>
+  <desc id="desc">The administrator-only login page with a red box around the ewant general login button.</desc>
+  <rect width="760" height="980" fill="#eef1f4"/>
+  <rect x="66" y="16" width="628" height="928" rx="10" fill="#fff" stroke="#d7dce2"/>
+
+  <g transform="translate(160 100)">
+    <polygon points="0,0 116,0 88,88 -28,88" fill="#f6a11a"/>
+    <polygon points="18,16 74,16 60,72 4,72" fill="#fff" opacity=".9"/>
+    <text x="124" y="58" fill="#0b6f90" font-family="Arial, sans-serif" font-size="80" font-weight="700">want</text>
+    <text x="132" y="20" fill="#63a844" font-family="Arial, sans-serif" font-size="24" font-weight="700">education you want !</text>
+    <rect x="-12" y="100" width="420" height="44" rx="22" fill="#168eaa"/>
+    <text x="28" y="131" fill="#fff" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="26" letter-spacing="10">育網開放教育平台</text>
+  </g>
+
+  <rect x="120" y="330" width="320" height="58" fill="#fff" stroke="#bfc6cf"/>
+  <text x="142" y="368" fill="#334155" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="22">管理者專用</text>
+  <rect x="120" y="420" width="320" height="58" fill="#fff" stroke="#bfc6cf"/>
+  <text x="142" y="458" fill="#334155" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="22">管理者專用</text>
+  <rect x="120" y="506" width="96" height="70" rx="12" fill="#466aa6"/>
+  <text x="145" y="551" fill="#fff" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="30" font-weight="700">登入</text>
+
+  <text x="120" y="628" fill="#263241" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="22">此頁面僅開放管理者登入，一般用戶請由下方按鈕重新登入。</text>
+
+  <rect x="88" y="674" width="374" height="164" fill="none" stroke="#e11d1d" stroke-width="12"/>
+  <rect x="136" y="704" width="270" height="102" rx="12" fill="#fff" stroke="#e4e8ee"/>
+  <g transform="translate(162 724) scale(.58)">
+    <polygon points="0,0 116,0 88,88 -28,88" fill="#f6a11a"/>
+    <polygon points="18,16 74,16 60,72 4,72" fill="#fff" opacity=".9"/>
+    <text x="124" y="58" fill="#0b6f90" font-family="Arial, sans-serif" font-size="80" font-weight="700">want</text>
+    <text x="132" y="20" fill="#63a844" font-family="Arial, sans-serif" font-size="24" font-weight="700">education you want !</text>
+    <rect x="-12" y="100" width="420" height="44" rx="22" fill="#168eaa"/>
+    <text x="28" y="131" fill="#fff" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="26" letter-spacing="10">育網開放教育平台</text>
+  </g>
+
+  <rect x="478" y="704" width="168" height="102" rx="12" fill="#fff" stroke="#e4e8ee"/>
+  <text x="492" y="766" fill="#13749a" font-family="Arial, sans-serif" font-size="34" font-weight="700">TaiwanLIFE</text>
+
+  <line x1="120" y1="858" x2="640" y2="858" stroke="#d9dee5"/>
+  <text x="120" y="918" fill="#334155" font-family="Arial, 'Microsoft JhengHei', sans-serif" font-size="22">請點擊紅框內的 ewant 按鈕，前往一般登入畫面。</text>
+</svg>

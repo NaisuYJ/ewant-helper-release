@@ -1,0 +1,42 @@
+{
+  "ewant_url": "https://www.ewant.org/?redirect=0",
+  "course_url": "PASTE_EWANT_COURSE_MAP_URL_HERE",
+  "course_name": "PASTE_FULL_COURSE_NAME_HERE",
+  "target_course_name": "PASTE_FULL_COURSE_NAME_HERE",
+  "target_course_keywords": [],
+  "output_dir": "data/courses",
+  "session_dir": "data/session",
+  "session_file": "storage_state.json",
+  "headless": false,
+  "login_check_text": [
+    "logout",
+    "my courses"
+  ],
+  "login_required_text": [
+    "login",
+    "Sign in"
+  ],
+  "relogin_keywords": [
+    "Login",
+    "Log in",
+    "SSO"
+  ],
+  "relogin_image_alt_keywords": [
+    "eWant login",
+    "ewant login"
+  ],
+  "material_keywords": [
+    "PDF",
+    "ppt",
+    "doc"
+  ],
+  "video_keywords": [
+    "video",
+    "lecture"
+  ],
+  "assignment_keywords": [
+    "quiz",
+    "assignment",
+    "due"
+  ]
+}

@@ -1,0 +1,288 @@
+# ewant-helper
+
+`ewant-helper` 是一個本機工具，用來自動擷取 ewant 課程資料，整理影片、逐字稿、測驗內容，並可選擇性產生本機「答案建議」。
+
+使用注意事項：
+
+- 不自動提交答案。
+- 不操作 ewant 作答頁完成作答。
+- 不覆蓋 `quiz_navigation_qa.json`。
+- AI 產生內容一律視為「答案建議」，仍需人工確認。
+
+## 第一次啟動（PowerShell）
+
+第一次使用時，請先建立虛擬環境 `.venv`。
+
+```powershell
+cd D:\Codex\ewant-helper-release
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe build_week_content.py --help
+```
+
+PowerShell 不能使用：
+
+```powershell
+.\.venv\Scripts\activate
+```
+
+如果你想啟用虛擬環境，請使用：
+
+```powershell
+.\.venv\Scripts\Activate.ps1
+```
+
+如果 PowerShell 擋下執行權限，可改用：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\.venv\Scripts\Activate.ps1
+```
+
+啟用後可以直接執行：
+
+```powershell
+python build_week_content.py --help
+```
+
+如果不想啟用虛擬環境，也可以一直使用：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --help
+```
+
+## 設定 OpenAI API Key
+
+需要轉錄音訊或使用 AI 解題時，請建立 `.env`：
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+內容範例：
+
+```text
+OPENAI_API_KEY=你的 API key
+OPENAI_MODEL=gpt-5.6-terra
+```
+
+`.env` 是私密檔案，請不要分享給他人。
+
+## 設定 config.json
+
+請編輯 `config.json`：
+
+```json
+{
+  "ewant_url": "https://www.ewant.org/?redirect=0",
+  "course_url": "貼上課程地圖頁面的網址",
+  "course_name": "完整課程名稱",
+  "output_dir": "data/courses",
+  "session_dir": "data/session",
+  "session_file": "storage_state.json",
+  "headless": false
+}
+```
+
+### 如何取得 course_url 與 course_name
+
+先在 ewant 課程列表手動點入「進入課程」。
+
+![進入課程示意圖](docs/images/course-entry.svg)
+
+進入課程後，點選左側選單中的「課程地圖」。
+
+![課程地圖選單示意圖](docs/images/course-map-menu.svg)
+
+進入課程地圖後，把瀏覽器網址列的網址貼到 `course_url`。
+
+`course_name` 請直接完整複製 ewant 顯示的課程名稱，例如：
+
+```text
+生成式AI輔助的Python物理模擬實驗（SOS計畫2026）
+```
+
+## 第一次登入 ewant
+
+第一次使用需要讓 Playwright 儲存登入狀態：
+
+```powershell
+.\.venv\Scripts\python.exe run_weekly.py --login
+```
+
+流程：
+
+1. 瀏覽器會自動開啟 ewant。
+2. 如果網頁打開後出現「管理者專用」登入畫面，請先按下紅色方框標示的 ewant 按鈕，跳轉到一般登入畫面。
+3. 請手動登入，必要時完成驗證。
+4. 登入完成後回到 PowerShell 按 Enter。
+5. 登入狀態會儲存在 `data/session/storage_state.json`。
+
+![管理者專用登入頁，請點擊紅框內的 ewant 按鈕](docs/images/ewant-general-login.svg)
+
+
+## 跑完整流程（含 AI 答案建議）
+
+這是最常用的完整指令，會抓課程內容、影片逐字稿、檢查並按下該週可用的「標記為完成」按鈕、擷取測驗導覽 QA，最後產生答案建議。
+
+### 完整流程：抓資料、轉錄、擷取測驗、AI 解題
+
+適合從頭取得某週內容，並在最後產生答案建議。
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both
+```
+
+輸出位置：
+
+```text
+data\courses\[course]\week-[date]\content\第一週\
+```
+
+解題總索引：
+
+```text
+data\courses\[course]\week-[date]\content\第一週\quiz_answers_index.md
+```
+
+各測驗答案：
+
+```text
+content\第一週\某單元\quiz_navigation_qa\某測驗\
+  quiz_navigation_qa.json
+  quiz_answers.md
+  quiz_answers.json
+```
+
+如果已經抓過課程地圖與內容，只想用既有資料重新解題：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --skip-fetch --skip-video-sources --skip-quizzes --skip-transcribe --solve-quizzes --quiz-solver ai --quiz-output-format both
+```
+
+如果只想建立課程內容，不解題：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages
+```
+
+## 答案建議輸出位置
+
+每個測驗資料夾會輸出：
+
+```text
+content\第一週\某單元\quiz_navigation_qa\某測驗\
+  quiz_navigation_qa.json
+  quiz_answers.md
+  quiz_answers.json
+```
+
+週次總索引會輸出：
+
+```text
+content\第一週\quiz_answers_index.md
+```
+
+可以用這個指令快速找出答案檔：
+
+```powershell
+Get-ChildItem data\courses -Recurse -Filter quiz_answers.md
+```
+
+## 常用參數說明
+
+- `--week-keyword`：指定週次關鍵字，例如 `"第一週"`、`"第二週"`。
+- `--skip-fetch`：不重新進 ewant 抓課程地圖，使用既有資料。
+- `--skip-video-sources`：略過影片來源擷取。
+- `--skip-mark-complete`：略過自動按下該週活動的「標記為完成」按鈕。
+- `--skip-quizzes`：略過測驗首頁擷取。
+- `--skip-transcribe`：略過影片逐字稿產生。
+- `--allow-audio-download`：YouTube 沒有字幕時，允許下載音訊再轉錄。
+- `--engine openai|whisper`：指定轉錄引擎。
+- `--model`：指定轉錄模型，例如 `gpt-4o-mini-transcribe`。
+- `--language zh`：指定轉錄語言為中文。
+- `--chunk-seconds`：長音訊切段秒數，常用 `300`。
+- `--run-quiz-navigation-qa`：執行測驗導覽 QA 擷取。
+- `--capture-question-pages`：擷取題目頁內容，解題時建議加上。
+- `--solve-quizzes`：啟用本機答案建議產生。
+- `--quiz-solver local|ai`：`local` 使用逐字稿檢索規則，`ai` 使用 OpenAI 輔助解題。
+- `--quiz-ai-model`：覆蓋 `.env` 裡的 `OPENAI_MODEL`。
+- `--quiz-evidence-count`：每題提供給解題器的逐字稿證據數量，預設 `5`。
+- `--quiz-output-format markdown|json|both`：答案輸出格式，預設 `both`。
+
+## 單獨操作指令
+
+只抓課程地圖：
+
+```powershell
+.\.venv\Scripts\python.exe run_weekly.py --weekly
+```
+
+只抓第一週影片來源：
+
+```powershell
+.\.venv\Scripts\python.exe inspect_week_videos.py --week-keyword "第一週" --wait-ms 1200
+```
+
+只轉錄影片來源：
+
+```powershell
+.\.venv\Scripts\python.exe transcribe_youtube.py --sources-json "data\courses\sos-python-physics-ai-2026\week-2026-07-15\video_sources.json" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300
+```
+
+只抓測驗首頁：
+
+```powershell
+.\.venv\Scripts\python.exe inspect_week_quizzes.py --week-keyword "第一週"
+```
+
+只檢查並標記某週活動完成：
+
+```powershell
+.\.venv\Scripts\python.exe mark_week_complete.py --week-keyword "第一週"
+```
+
+只跑測驗導覽 QA：
+
+```powershell
+.\.venv\Scripts\python.exe qa_quiz_navigation.py --week-keyword "第一週" --capture-question-pages
+```
+
+建立測驗學習輔助包：
+
+```powershell
+.\.venv\Scripts\python.exe build_quiz_study_packet.py --quiz-json "測驗資料夾\quiz_navigation_qa.json" --section-dir "content\第一週\單元資料夾"
+```
+
+## 常見錯誤
+
+### `.\.venv\Scripts\activate` 無法辨識
+
+PowerShell 的啟用檔是 `Activate.ps1`，不是 `activate`。
+
+也請先確認你已經建立虛擬環境：
+
+```powershell
+python -m venv .venv
+```
+
+### `No week output folder found`
+
+通常是使用了 `--skip-fetch`，但本機還沒有任何週次資料。
+
+解法：第一次請不要加 `--skip-fetch`，或先執行：
+
+```powershell
+.\.venv\Scripts\python.exe run_weekly.py --weekly
+```
+
+### 沒有產生答案檔
+
+請確認：
+
+- 指令有加 `--solve-quizzes`。
+- 測驗導覽有加 `--capture-question-pages`。
+- 同單元底下有 `transcript.json`。
+- `.env` 裡有 `OPENAI_API_KEY`。
+- `quiz_navigation_qa.json` 內真的有題目內容。
