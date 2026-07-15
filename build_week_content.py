@@ -99,7 +99,13 @@ def run_step(command: list[str]) -> None:
     print("")
     print("Running:")
     print(" ".join(command))
-    subprocess.run(command, cwd=ROOT, check=True)
+    try:
+        subprocess.run(command, cwd=ROOT, check=True)
+    except subprocess.CalledProcessError as exc:
+        print("")
+        print(f"Step failed with exit code {exc.returncode}:")
+        print(" ".join(command))
+        raise SystemExit(exc.returncode) from exc
 
 
 def safe_slug(value: str) -> str:

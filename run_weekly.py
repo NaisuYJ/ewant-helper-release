@@ -138,10 +138,25 @@ def looks_like_course_page(url: str) -> bool:
     lowered = url.lower()
     course_markers = [
         "/course/view.php",
-        "/mod/",
         "/course/",
     ]
     return any(marker in lowered for marker in course_markers) and "login" not in lowered
+
+
+def normalized_url_key(url: str) -> tuple[str, str, str, str]:
+    parsed = urlparse(url)
+    return (parsed.scheme.lower(), parsed.netloc.lower(), parsed.path.rstrip("/"), parsed.query)
+
+
+def is_same_page_url(left: str, right: str) -> bool:
+    return normalized_url_key(left) == normalized_url_key(right)
+
+
+def ensure_configured_course_page(page: Page, course_url: str) -> None:
+    if is_same_page_url(page.url, course_url):
+        return
+    print(f"Returning to configured course URL before capture: {course_url}")
+    goto_with_wait(page, course_url)
 
 
 def let_user_navigate_to_course(page: Page, course_url: str, reason: str) -> None:
@@ -794,7 +809,11 @@ def weekly_run(config: dict) -> Path:
             page = current_active_page(context, page)
 
         page = enter_course_from_info_page(page)
-        click_course_map_if_present(page)
+        ensure_configured_course_page(page, course_url)
+        if not click_course_map_if_present(page):
+            ensure_configured_course_page(page, course_url)
+        elif not is_same_page_url(page.url, course_url) and "/course/view.php" not in page.url.lower():
+            ensure_configured_course_page(page, course_url)
 
         html = page.content()
         page_url = page.url
