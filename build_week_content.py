@@ -1025,8 +1025,8 @@ def main() -> int:
     parser.add_argument("--apply-quiz-answers", action="store_true", help="Open quiz pages and assist selecting generated answer suggestions without submitting.")
     parser.add_argument("--apply-dry-run", action=argparse.BooleanOptionalAction, default=True, help="Only show intended answer clicks. Default: true.")
     parser.add_argument("--apply-require-confirm", action=argparse.BooleanOptionalAction, default=True, help="Ask before each real assisted click. Default: true.")
-    parser.add_argument("--apply-pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Pause after each quiz so the user can manually submit. Default: true.")
-    parser.add_argument("--apply-read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Read score after user manually submits and presses Enter. Default: true.")
+    parser.add_argument("--apply-pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Wait after each quiz so the user can manually submit. Default: true.")
+    parser.add_argument("--apply-read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Automatically read score after the user manually submits. Default: true.")
     args = parser.parse_args()
 
     config = load_config()

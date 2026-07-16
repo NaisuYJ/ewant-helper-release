@@ -301,25 +301,58 @@ def extract_score(page) -> tuple[str, str]:
     return "", "score_not_found"
 
 
+def is_result_or_review_page(page) -> bool:
+    lowered = page.url.lower()
+    if any(marker in lowered for marker in ("review.php", "view.php", "summary.php")):
+        return True
+    try:
+        text = page.locator("body").inner_text(timeout=1000)
+    except Exception:
+        return False
+    return any(marker in text for marker in ("分數", "成績", "得分", "作答完成", "檢閱", "Score", "Grade"))
+
+
+def wait_for_score_page(page, timeout_seconds: int, poll_seconds: int) -> tuple[str, str]:
+    deadline = datetime.now().timestamp() + timeout_seconds
+    last_status = "score_not_found"
+    while datetime.now().timestamp() < deadline:
+        try:
+            page.wait_for_load_state("networkidle", timeout=1500)
+        except PlaywrightTimeoutError:
+            pass
+        score, status = extract_score(page)
+        if status == "score_found":
+            return score, status
+        last_status = status
+        if is_result_or_review_page(page):
+            return "", "score_not_found"
+        try:
+            page.wait_for_timeout(max(1, poll_seconds) * 1000)
+        except Exception:
+            pass
+    return "", "score_wait_timeout" if last_status == "score_not_found" else last_status
+
+
 def wait_for_manual_submit_and_score(page, quiz_dir: Path, args) -> ApplyResult | None:
     if args.dry_run or not args.pause_after_each_quiz:
         return None
 
     print("")
     print("已自動填寫本測驗答案。若要繳交，請在瀏覽器中手動按下一步、完成作答，並確認完成作答。")
-    print("提交完成並看到成績頁後，回到 PowerShell 按 Enter。")
-    input("看到成績頁後按 Enter，程式將讀取目前頁面的分數並繼續下一個測驗...")
-    try:
-        page.wait_for_load_state("networkidle", timeout=10000)
-    except PlaywrightTimeoutError:
-        pass
+    print("程式會自動偵測成績頁；偵測到分數後會記錄並繼續下一個測驗。")
 
     score = ""
     score_status = "score_read_skipped"
     if args.read_score_after_submit:
-        score, score_status = extract_score(page)
+        score, score_status = wait_for_score_page(
+            page,
+            timeout_seconds=args.score_wait_seconds,
+            poll_seconds=args.score_poll_seconds,
+        )
         if score_status == "score_found":
             print(f"本測驗分數：{score}")
+        elif score_status == "score_wait_timeout":
+            print("等待成績頁逾時，未讀取到分數。程式將記錄狀態並繼續下一個測驗。")
         else:
             print("無法自動讀取本測驗分數，請人工查看目前瀏覽器頁面。")
 
@@ -330,7 +363,7 @@ def wait_for_manual_submit_and_score(page, quiz_dir: Path, args) -> ApplyResult 
         confidence=0.0,
         status="manual_submit_checked",
         dry_run=args.dry_run,
-        note="User was prompted to manually submit the quiz before continuing.",
+        note="User was prompted to manually submit the quiz. The tool waited for the score page automatically.",
         final_url=page.url,
         score=score,
         score_status=score_status,
@@ -472,8 +505,10 @@ def main() -> int:
     parser.add_argument("--week-dir", type=Path, help="Existing week output folder. Defaults to latest.")
     parser.add_argument("--dry-run", action=argparse.BooleanOptionalAction, default=True, help="Show intended clicks without clicking. Default: true.")
     parser.add_argument("--require-confirm", action=argparse.BooleanOptionalAction, default=True, help="Ask before each real click. Default: true.")
-    parser.add_argument("--pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Pause after each quiz so the user can manually submit. Default: true.")
-    parser.add_argument("--read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Read score from the current page after user submits and presses Enter. Default: true.")
+    parser.add_argument("--pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Wait after each quiz so the user can manually submit. Default: true.")
+    parser.add_argument("--read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Automatically read score after the user manually submits. Default: true.")
+    parser.add_argument("--score-wait-seconds", type=int, default=900, help="Maximum seconds to wait for a score page after assisted selection.")
+    parser.add_argument("--score-poll-seconds", type=int, default=3, help="Seconds between score-page checks.")
     parser.add_argument("--min-confidence", type=float, default=0.6, help="Minimum AI confidence required before matching.")
     parser.add_argument("--match-threshold", type=float, default=0.62, help="Minimum text match score required before clicking.")
     args = parser.parse_args()
