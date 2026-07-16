@@ -7,10 +7,12 @@ import json
 import math
 import mimetypes
 import os
+import re
 import shutil
 import subprocess
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
@@ -29,6 +31,9 @@ except AttributeError:
 
 DEFAULT_QUIZ_AI_MODEL = "gpt-4.1-mini"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_AI_API_TYPE = "openai_responses"
+SUPPORTED_AI_API_TYPES = {"openai_responses", "openai_chat", "gemini"}
 TOKEN_RE = __import__("re").compile(r"[\w\u4e00-\u9fff]+", __import__("re").UNICODE)
 SENTENCE_SPLIT_RE = __import__("re").compile(r"(?<=[。！？!?；;])\s*|\n+")
 NEGATIVE_HINTS = ("不是", "錯誤", "不正確", "不屬於", "除外", "不包括", "incorrect", "not ")
@@ -93,6 +98,7 @@ class AiSolverConfig:
     api_key: str
     model: str = DEFAULT_QUIZ_AI_MODEL
     base_url: str = DEFAULT_OPENAI_BASE_URL
+    api_type: str = DEFAULT_AI_API_TYPE
     evidence_count: int = 5
 
 
@@ -751,24 +757,47 @@ class AiTranscriptSolver:
 
     def answer(self, question: Question) -> Answer:
         evidence = self.retriever.retrieve(question, evidence_count=self.config.evidence_count)
-        result = call_openai_responses_api(self.config, build_ai_payload(self.config.model, question, evidence))
+        result = call_ai_api(self.config, question, evidence)
         return answer_from_ai_result(question, evidence, result)
 
 
 def config_from_env(model: str | None = None, evidence_count: int = 5) -> AiSolverConfig:
     load_dotenv(ROOT / ".env")
+    api_type = normalize_ai_api_type(os.environ.get("AI_API_TYPE", DEFAULT_AI_API_TYPE))
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if api_type == "gemini":
+        api_key = os.environ.get("GEMINI_API_KEY", "").strip() or api_key
     if not api_key:
-        raise ValueError("OPENAI_API_KEY is not set. Put it in ewant-helper\\.env.")
+        raise ValueError("OPENAI_API_KEY is not set. Put it in ewant-helper\\.env. For Gemini, GEMINI_API_KEY is also supported.")
+    default_base_url = DEFAULT_GEMINI_BASE_URL if api_type == "gemini" else DEFAULT_OPENAI_BASE_URL
     return AiSolverConfig(
         api_key=api_key,
         model=model or os.environ.get("OPENAI_MODEL", DEFAULT_QUIZ_AI_MODEL),
-        base_url=os.environ.get("OPENAI_BASE_URL", DEFAULT_OPENAI_BASE_URL).rstrip("/"),
+        base_url=os.environ.get("OPENAI_BASE_URL", default_base_url).rstrip("/"),
+        api_type=api_type,
         evidence_count=evidence_count,
     )
 
 
-def build_ai_payload(model: str, question: Question, evidence: list[Evidence]) -> dict[str, Any]:
+def normalize_ai_api_type(value: str) -> str:
+    api_type = (value or DEFAULT_AI_API_TYPE).strip().lower().replace("-", "_")
+    aliases = {
+        "responses": "openai_responses",
+        "response": "openai_responses",
+        "chat": "openai_chat",
+        "chat_completions": "openai_chat",
+        "openai_chat_completions": "openai_chat",
+        "google": "gemini",
+        "google_ai": "gemini",
+        "google_gemini": "gemini",
+    }
+    api_type = aliases.get(api_type, api_type)
+    if api_type not in SUPPORTED_AI_API_TYPES:
+        raise ValueError(f"Unsupported AI_API_TYPE: {value}. Use openai_responses, openai_chat, or gemini.")
+    return api_type
+
+
+def build_ai_prompt_parts(question: Question, evidence: list[Evidence]) -> tuple[str, str, list[str]]:
     evidence_text = "\n\n".join(
         f"[Evidence {index + 1}, score={item.score:.3f}]\n{item.text}"
         for index, item in enumerate(evidence)
@@ -795,13 +824,21 @@ def build_ai_payload(model: str, question: Question, evidence: list[Evidence]) -
         },
     }
     user_text = json.dumps(user_input, ensure_ascii=False)
-    user_content: str | list[dict[str, Any]] = user_text
+    image_urls: list[str] = []
     for image_path in question.image_paths[:4]:
         data_url = image_to_data_url(Path(image_path))
         if data_url:
-            if isinstance(user_content, str):
-                user_content = [{"type": "input_text", "text": user_text}]
-            user_content.append({"type": "input_image", "image_url": data_url})
+            image_urls.append(data_url)
+    return instructions, user_text, image_urls
+
+
+def build_ai_payload(model: str, question: Question, evidence: list[Evidence]) -> dict[str, Any]:
+    instructions, user_text, image_urls = build_ai_prompt_parts(question, evidence)
+    user_content: str | list[dict[str, Any]] = user_text
+    for data_url in image_urls:
+        if isinstance(user_content, str):
+            user_content = [{"type": "input_text", "text": user_text}]
+        user_content.append({"type": "input_image", "image_url": data_url})
     return {
         "model": model,
         "input": [
@@ -819,6 +856,57 @@ def image_to_data_url(path: Path) -> str | None:
     return f"data:{mime_type};base64,{data}"
 
 
+def call_ai_api(config: AiSolverConfig, question: Question, evidence: list[Evidence]) -> dict[str, Any]:
+    if config.api_type == "openai_responses":
+        return call_openai_responses_api(config, build_ai_payload(config.model, question, evidence))
+    if config.api_type == "openai_chat":
+        return call_openai_chat_api(config, build_openai_chat_payload(config.model, question, evidence))
+    if config.api_type == "gemini":
+        return call_gemini_api(config, build_gemini_payload(question, evidence))
+    raise RuntimeError(f"Unsupported AI API type: {config.api_type}")
+
+
+def build_openai_chat_payload(model: str, question: Question, evidence: list[Evidence]) -> dict[str, Any]:
+    instructions, user_text, image_urls = build_ai_prompt_parts(question, evidence)
+    user_content: str | list[dict[str, Any]] = user_text
+    for data_url in image_urls:
+        if isinstance(user_content, str):
+            user_content = [{"type": "text", "text": user_text}]
+        user_content.append({"type": "image_url", "image_url": {"url": data_url}})
+    return {
+        "model": model,
+        "messages": [
+            {"role": "system", "content": instructions},
+            {"role": "user", "content": user_content},
+        ],
+        "stream": False,
+    }
+
+
+def build_gemini_payload(question: Question, evidence: list[Evidence]) -> dict[str, Any]:
+    instructions, user_text, image_urls = build_ai_prompt_parts(question, evidence)
+    parts: list[dict[str, Any]] = [{"text": user_text}]
+    for data_url in image_urls:
+        image_part = data_url_to_gemini_part(data_url)
+        if image_part:
+            parts.append(image_part)
+    return {
+        "system_instruction": {"parts": [{"text": instructions}]},
+        "contents": [{"role": "user", "parts": parts}],
+        "generationConfig": {
+            "responseMimeType": "application/json",
+        },
+    }
+
+
+def data_url_to_gemini_part(data_url: str) -> dict[str, Any] | None:
+    if not data_url.startswith("data:") or ";base64," not in data_url:
+        return None
+    header, data = data_url.split(",", 1)
+    mime_type = header.removeprefix("data:").split(";", 1)[0] or "image/png"
+    return {"inline_data": {"mime_type": mime_type, "data": data}}
+
+
 def call_openai_responses_api(config: AiSolverConfig, payload: dict[str, Any]) -> dict[str, Any]:
     request = urllib.request.Request(
         f"{config.base_url}/responses",
@@ -834,11 +922,57 @@ def call_openai_responses_api(config: AiSolverConfig, payload: dict[str, Any]) -
         raise RuntimeError(f"OpenAI API request failed: HTTP {error.code}: {detail}") from error
     except urllib.error.URLError as error:
         raise RuntimeError(f"OpenAI API request failed: {error}") from error
-    output_text = extract_output_text(response_json)
+    output_text = extract_json_text(extract_output_text(response_json))
     try:
         return json.loads(output_text)
     except json.JSONDecodeError as error:
         raise RuntimeError(f"OpenAI response was not valid JSON: {output_text}") from error
+
+
+def call_openai_chat_api(config: AiSolverConfig, payload: dict[str, Any]) -> dict[str, Any]:
+    request = urllib.request.Request(
+        f"{config.base_url}/chat/completions",
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        method="POST",
+        headers={"Authorization": f"Bearer {config.api_key}", "Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            response_json = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"OpenAI-compatible chat request failed: HTTP {error.code}: {detail}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"OpenAI-compatible chat request failed: {error}") from error
+    output_text = extract_json_text(extract_chat_output_text(response_json))
+    try:
+        return json.loads(output_text)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"OpenAI-compatible chat response was not valid JSON: {output_text}") from error
+
+
+def call_gemini_api(config: AiSolverConfig, payload: dict[str, Any]) -> dict[str, Any]:
+    model = urllib.parse.quote(config.model, safe="")
+    url = f"{config.base_url}/models/{model}:generateContent?key={urllib.parse.quote(config.api_key, safe='')}"
+    request = urllib.request.Request(
+        url,
+        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+        method="POST",
+        headers={"Content-Type": "application/json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as response:
+            response_json = json.loads(response.read().decode("utf-8"))
+    except urllib.error.HTTPError as error:
+        detail = error.read().decode("utf-8", errors="replace")
+        raise RuntimeError(f"Gemini API request failed: HTTP {error.code}: {detail}") from error
+    except urllib.error.URLError as error:
+        raise RuntimeError(f"Gemini API request failed: {error}") from error
+    output_text = extract_json_text(extract_gemini_output_text(response_json))
+    try:
+        return json.loads(output_text)
+    except json.JSONDecodeError as error:
+        raise RuntimeError(f"Gemini response was not valid JSON: {output_text}") from error
 
 
 def extract_output_text(response_json: dict[str, Any]) -> str:
@@ -852,6 +986,51 @@ def extract_output_text(response_json: dict[str, Any]) -> str:
     if not parts:
         raise RuntimeError(f"OpenAI response did not contain output text: {response_json}")
     return "\n".join(parts).strip()
+
+
+def extract_chat_output_text(response_json: dict[str, Any]) -> str:
+    choices = response_json.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise RuntimeError(f"OpenAI-compatible chat response did not contain choices: {response_json}")
+    message = choices[0].get("message", {})
+    content = message.get("content")
+    if isinstance(content, str):
+        return content.strip()
+    if isinstance(content, list):
+        parts = [item.get("text", "") for item in content if isinstance(item, dict)]
+        text = "\n".join(part for part in parts if part).strip()
+        if text:
+            return text
+    raise RuntimeError(f"OpenAI-compatible chat response did not contain message content: {response_json}")
+
+
+def extract_gemini_output_text(response_json: dict[str, Any]) -> str:
+    candidates = response_json.get("candidates")
+    if not isinstance(candidates, list) or not candidates:
+        raise RuntimeError(f"Gemini response did not contain candidates: {response_json}")
+    content = candidates[0].get("content", {})
+    parts = content.get("parts", [])
+    if not isinstance(parts, list):
+        raise RuntimeError(f"Gemini response did not contain content parts: {response_json}")
+    text_parts = [part.get("text", "") for part in parts if isinstance(part, dict) and isinstance(part.get("text"), str)]
+    text = "\n".join(part for part in text_parts if part).strip()
+    if not text:
+        raise RuntimeError(f"Gemini response did not contain text: {response_json}")
+    return text
+
+
+def extract_json_text(text: str) -> str:
+    stripped = text.strip()
+    if stripped.startswith("```"):
+        stripped = re.sub(r"^```(?:json)?\s*", "", stripped, flags=re.IGNORECASE)
+        stripped = re.sub(r"\s*```$", "", stripped)
+    if stripped.startswith("{") and stripped.endswith("}"):
+        return stripped
+    start = stripped.find("{")
+    end = stripped.rfind("}")
+    if start != -1 and end != -1 and end > start:
+        return stripped[start : end + 1]
+    return stripped
 
 
 def answer_from_ai_result(question: Question, evidence: list[Evidence], result: dict[str, Any]) -> Answer:

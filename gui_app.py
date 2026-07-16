@@ -18,7 +18,33 @@ ROOT = Path(sys.executable).resolve().parent if IS_FROZEN else Path(__file__).re
 CONFIG_PATH = ROOT / "config.json"
 ENV_PATH = ROOT / ".env"
 DEFAULT_TRANSCRIBE_MODEL = "gpt-4o-mini-transcribe"
-DEFAULT_QUIZ_MODEL = "gpt-5.6-terra"
+DEFAULT_QUIZ_MODEL = "gpt-4.1-mini"
+DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
+DEFAULT_GEMINI_BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
+DEFAULT_AI_API_TYPE = "openai_responses"
+AI_PROVIDER_PRESETS = {
+    "OpenAI": {
+        "api_type": "openai_responses",
+        "base_url": DEFAULT_OPENAI_BASE_URL,
+        "models": ["gpt-4.1-mini", "gpt-4o-mini", "gpt-5.6-terra"],
+    },
+    "DeepSeek": {
+        "api_type": "openai_chat",
+        "base_url": "https://api.deepseek.com",
+        "models": ["deepseek-v4-flash", "deepseek-v4-pro"],
+    },
+    "Google Gemini": {
+        "api_type": "gemini",
+        "base_url": DEFAULT_GEMINI_BASE_URL,
+        "models": ["gemini-3.1-flash-lite", "gemini-3.5-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite"],
+    },
+    "Custom": {
+        "api_type": DEFAULT_AI_API_TYPE,
+        "base_url": DEFAULT_OPENAI_BASE_URL,
+        "models": [DEFAULT_QUIZ_MODEL],
+    },
+}
+AI_API_TYPE_OPTIONS = ["openai_responses", "openai_chat", "gemini"]
 
 
 @dataclass(frozen=True)
@@ -52,9 +78,25 @@ def load_env(path: Path) -> dict[str, str]:
 def save_env(path: Path, values: dict[str, str]) -> None:
     lines = [
         f"OPENAI_API_KEY={values.get('OPENAI_API_KEY', '')}",
+        f"GEMINI_API_KEY={values.get('GEMINI_API_KEY', '')}",
         f"OPENAI_MODEL={values.get('OPENAI_MODEL', DEFAULT_QUIZ_MODEL)}",
+        f"OPENAI_BASE_URL={values.get('OPENAI_BASE_URL', DEFAULT_OPENAI_BASE_URL)}",
+        f"AI_API_TYPE={values.get('AI_API_TYPE', DEFAULT_AI_API_TYPE)}",
     ]
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def detect_ai_provider(base_url: str, api_type: str, model: str) -> str:
+    base_url_lower = base_url.lower()
+    model_lower = model.lower()
+    api_type = api_type.strip().lower()
+    if api_type == "gemini" or "generativelanguage.googleapis.com" in base_url_lower or model_lower.startswith("gemini-"):
+        return "Google Gemini"
+    if "deepseek.com" in base_url_lower or model_lower.startswith("deepseek-"):
+        return "DeepSeek"
+    if api_type == "openai_responses" and "api.openai.com" in base_url_lower:
+        return "OpenAI"
+    return "Custom"
 
 
 def python_executable() -> str:
@@ -167,6 +209,11 @@ class EwantHelperGui:
         self.week_keyword = StringVar(value="第一週")
         self.transcribe_model = StringVar(value=DEFAULT_TRANSCRIBE_MODEL)
         self.quiz_model = StringVar(value=self.env.get("OPENAI_MODEL", DEFAULT_QUIZ_MODEL))
+        self.openai_base_url = StringVar(value=self.env.get("OPENAI_BASE_URL", DEFAULT_OPENAI_BASE_URL))
+        self.ai_api_type = StringVar(value=self.env.get("AI_API_TYPE", DEFAULT_AI_API_TYPE))
+        self.ai_provider = StringVar(
+            value=detect_ai_provider(self.openai_base_url.get(), self.ai_api_type.get(), self.quiz_model.get())
+        )
         self.status_text = StringVar(value="尚未執行")
         self.output_dir = StringVar(value=str(ROOT / self.config.get("output_dir", "data/courses")))
 
@@ -239,15 +286,57 @@ class EwantHelperGui:
         self._entry(box, "OpenAI API Key", self.api_key, 2, show="*")
         self._entry(box, "週次", self.week_keyword, 3, show=None)
         self._entry(box, "轉錄模型", self.transcribe_model, 4, show=None)
-        self._entry(box, "解題模型", self.quiz_model, 5, show=None)
-        ttk.Label(box, text="輸出資料夾").grid(row=6, column=0, sticky="w", pady=3)
-        ttk.Entry(box, textvariable=self.output_dir, width=34, state="readonly").grid(row=6, column=1, sticky="ew", pady=3)
-        ttk.Button(box, text="儲存設定", command=lambda: self.save_settings(show_notice=True)).grid(row=7, column=1, sticky="e", pady=(8, 0))
+        self._combo(box, "AI 服務", self.ai_provider, 5, list(AI_PROVIDER_PRESETS.keys()), readonly=True)
+        self.quiz_model_combo = self._combo(
+            box,
+            "解題模型",
+            self.quiz_model,
+            6,
+            self.model_options_for_provider(self.ai_provider.get()),
+            readonly=False,
+        )
+        self._entry(box, "AI Base URL", self.openai_base_url, 7, show=None)
+        self.ai_api_type_combo = self._combo(box, "AI API 類型", self.ai_api_type, 8, AI_API_TYPE_OPTIONS, readonly=True)
+        ttk.Label(box, text="輸出資料夾").grid(row=9, column=0, sticky="w", pady=3)
+        ttk.Entry(box, textvariable=self.output_dir, width=34, state="readonly").grid(row=9, column=1, sticky="ew", pady=3)
+        ttk.Button(box, text="儲存設定", command=lambda: self.save_settings(show_notice=True)).grid(row=10, column=1, sticky="e", pady=(8, 0))
         box.columnconfigure(1, weight=1)
 
     def _entry(self, parent: ttk.Frame, label: str, variable: StringVar, row: int, show: str | None) -> None:
         ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=3)
         ttk.Entry(parent, textvariable=variable, width=34, show=show).grid(row=row, column=1, sticky="ew", pady=3)
+
+    def _combo(
+        self,
+        parent: ttk.Frame,
+        label: str,
+        variable: StringVar,
+        row: int,
+        values: list[str],
+        readonly: bool,
+    ) -> ttk.Combobox:
+        ttk.Label(parent, text=label).grid(row=row, column=0, sticky="w", pady=3)
+        combo = ttk.Combobox(parent, textvariable=variable, values=values, width=32, state="readonly" if readonly else "normal")
+        combo.grid(row=row, column=1, sticky="ew", pady=3)
+        if label == "AI 服務":
+            combo.bind("<<ComboboxSelected>>", self.on_ai_provider_changed)
+        elif label in {"解題模型", "AI API 類型"}:
+            combo.bind("<<ComboboxSelected>>", lambda _event: self.refresh_command_preview())
+        return combo
+
+    def model_options_for_provider(self, provider: str) -> list[str]:
+        return list(AI_PROVIDER_PRESETS.get(provider, AI_PROVIDER_PRESETS["Custom"])["models"])
+
+    def on_ai_provider_changed(self, _event: tk.Event | None = None) -> None:
+        preset = AI_PROVIDER_PRESETS.get(self.ai_provider.get(), AI_PROVIDER_PRESETS["Custom"])
+        self.ai_api_type.set(str(preset["api_type"]))
+        self.openai_base_url.set(str(preset["base_url"]))
+        models = list(preset["models"])
+        if hasattr(self, "quiz_model_combo"):
+            self.quiz_model_combo.configure(values=models)
+        if self.quiz_model.get() not in models:
+            self.quiz_model.set(models[0])
+        self.refresh_command_preview()
 
     def _login_section(self, parent: ttk.Frame) -> None:
         box = ttk.LabelFrame(parent, text="登入", padding=10)
@@ -373,6 +462,10 @@ class EwantHelperGui:
             self.status_label.configure(foreground=color or "")
 
     def save_settings(self, show_notice: bool = False) -> None:
+        if self.ai_provider.get() != "Custom":
+            preset = AI_PROVIDER_PRESETS.get(self.ai_provider.get(), AI_PROVIDER_PRESETS["Custom"])
+            self.ai_api_type.set(str(preset["api_type"]))
+            self.openai_base_url.set(str(preset["base_url"]))
         config = load_json(CONFIG_PATH)
         config["course_url"] = self.course_url.get().strip()
         config["course_name"] = self.course_name.get().strip()
@@ -382,7 +475,10 @@ class EwantHelperGui:
             ENV_PATH,
             {
                 "OPENAI_API_KEY": self.api_key.get().strip(),
+                "GEMINI_API_KEY": self.env.get("GEMINI_API_KEY", "").strip(),
                 "OPENAI_MODEL": self.quiz_model.get().strip() or DEFAULT_QUIZ_MODEL,
+                "OPENAI_BASE_URL": self.openai_base_url.get().strip() or DEFAULT_OPENAI_BASE_URL,
+                "AI_API_TYPE": self.ai_api_type.get().strip() or DEFAULT_AI_API_TYPE,
             },
         )
         self.config = config

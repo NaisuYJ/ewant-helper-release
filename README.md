@@ -55,6 +55,10 @@ GUI 發布版不需要你手動建立 `.venv`，也不需要手動安裝 Playwri
 - `course_url`：ewant 課程頁網址，例如 `https://cou08.ewant.org/course/view.php?id=242`。
 - `course_name`：完整課程名稱，例如 `生成式AI輔助的Python物理模擬實驗（SOS計畫2026）`。
 - OpenAI API Key：需要音訊轉錄與 AI 解題時才需要。
+- AI 服務：可用選單選 `OpenAI`、`DeepSeek`、`Google Gemini` 或 `Custom`。
+- 解題模型：會依 AI 服務顯示常用模型，也可以手動輸入其他模型名稱。
+- AI Base URL：選擇 AI 服務後會自動帶入；只有 `Custom` 通常需要手動修改。
+- AI API 類型：選擇 AI 服務後會自動帶入；只有 `Custom` 通常需要手動修改。
 - 週次：例如 `第一週`、`第二週`。
 
 API Key 會儲存在本機 `.env`，請不要分享這個檔案。
@@ -125,80 +129,6 @@ https://cou08.ewant.org/course/view.php?id=242
 生成式AI輔助的Python物理模擬實驗（SOS計畫2026）
 ```
 
-## GUI 常見問題
-
-### `ewant-helper.exe` 和 `ewant-helper-runner.exe` 差在哪？
-
-`ewant-helper.exe` 是你要開啟的 GUI 主程式。
-
-`ewant-helper-runner.exe` 是 GUI 內部用來執行抓資料、轉錄、解題等流程的執行器。一般使用者不需要直接開啟它，也不要刪除它。
-
-### GUI 版需要 Python 嗎？
-
-不需要。GitHub Releases 下載的 GUI Windows 發布版已經打包好需要的執行環境。
-
-只有使用 CLI / 原始碼版時，才需要安裝 Python、建立 `.venv`、執行 `pip install`。
-
-### 為什麼一定要保留整個資料夾？
-
-GUI 版不是單一 exe 就能完整運作。資料夾內還包含瀏覽器自動化元件、內部執行器、設定檔、說明文件與必要資源。
-
-請解壓縮後保留整個 `ewant-helper` 資料夾，不要只複製 `ewant-helper.exe`。
-
-### API Key 放在哪裡？
-
-OpenAI API Key 會寫入本機 `.env`。這是私密檔案，請不要上傳或分享。
-
-### 登入狀態存在哪裡？
-
-登入狀態儲存在：
-
-```text
-data\session\storage_state.json
-```
-
-這個檔案代表你的登入 session，請不要分享。
-
-### 輸出檔案在哪裡？
-
-主要輸出會在：
-
-```text
-data\courses\[course]\week-[date]\
-```
-
-週次內容會在：
-
-```text
-data\courses\[course]\week-[date]\content\第一週\
-```
-
-答案總索引會在：
-
-```text
-data\courses\[course]\week-[date]\content\第一週\quiz_answers_index.md
-```
-
-各測驗答案會在：
-
-```text
-content\第一週\某單元\quiz_navigation_qa\某測驗\
-  quiz_navigation_qa.json
-  quiz_answers.md
-  quiz_answers.json
-```
-
-輔助點選與分數紀錄會在：
-
-```text
-content\第一週\apply_quiz_answers_log.md
-content\第一週\apply_quiz_answers_log.json
-```
-
-### 工具會自動提交測驗嗎？
-
-不會。工具只會輔助點選答案。送出測驗前，請你自己檢查答案，並手動提交。
-
 ## CLI / 原始碼版使用方式
 
 以下內容是進階使用方式。一般使用者建議使用 GUI Windows 發布版。
@@ -230,7 +160,54 @@ notepad .env
 
 ```text
 OPENAI_API_KEY=你的 API key
-OPENAI_MODEL=gpt-5.6-terra
+OPENAI_MODEL=gpt-4.1-mini
+OPENAI_BASE_URL=https://api.openai.com/v1
+AI_API_TYPE=openai_responses
+```
+
+如果要改用 DeepSeek，請使用 DeepSeek API key，並改成 Chat Completions 相容模式：
+
+```text
+OPENAI_API_KEY=你的 DeepSeek API key
+OPENAI_MODEL=deepseek-v4-flash
+OPENAI_BASE_URL=https://api.deepseek.com
+AI_API_TYPE=openai_chat
+```
+
+`AI_API_TYPE` 可填：
+
+- `openai_responses`：預設值，使用 OpenAI Responses API。
+- `openai_chat`：使用 OpenAI-compatible `/chat/completions`，適合 DeepSeek、Groq、OpenRouter 等服務。
+- `gemini`：使用 Google Gemini API，適合 Google AI Studio 取得的 Gemini API key。
+
+簡單來說：
+
+| AI 服務 | AI API 類型 | Base URL | 常用解題模型 |
+| --- | --- | --- | --- |
+| OpenAI | `openai_responses` | `https://api.openai.com/v1` | `gpt-4.1-mini` |
+| DeepSeek | `openai_chat` | `https://api.deepseek.com` | `deepseek-v4-flash` |
+| Google Gemini | `gemini` | `https://generativelanguage.googleapis.com/v1beta` | `gemini-3.1-flash-lite` |
+
+如果你使用 GUI 版，通常只需要選「AI 服務」，`AI API 類型` 和 `AI Base URL` 會自動帶入。只有選 `Custom` 時，才需要自己手動調整。
+
+DeepSeek 適合文字題解題；若題目有圖片，請確認所選模型支援圖片輸入。
+
+如果要改用 Google Gemini，請使用 Google AI Studio 的 API key：
+
+```text
+OPENAI_API_KEY=你的 Google AI API key
+GEMINI_API_KEY=你的 Google AI API key
+OPENAI_MODEL=gemini-3.5-flash
+OPENAI_BASE_URL=https://generativelanguage.googleapis.com/v1beta
+AI_API_TYPE=gemini
+```
+
+GUI 版可以在「AI 服務」選擇 `Google Gemini`，再在「解題模型」選 `gemini-3.1-flash-lite`。Google AI API key 可直接填在「OpenAI API Key」欄位。
+
+如果想使用免費 AI API，可以優先申請 Google AI Studio 的 Gemini API key。參考影片教學：
+
+```text
+https://www.youtube.com/watch?v=ztS4gurSt9U
 ```
 
 ### 4. 設定 config.json
