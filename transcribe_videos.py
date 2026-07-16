@@ -21,7 +21,7 @@ except AttributeError:
     pass
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 MEDIA_DIR = ROOT / "media"
 TRANSCRIPTS_DIR = ROOT / "transcripts"
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".m4a"}

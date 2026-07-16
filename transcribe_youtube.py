@@ -29,9 +29,6 @@ except AttributeError:
 
 
 DEFAULT_OUTPUT_DIR = ROOT / "transcripts_youtube"
-DEFAULT_LANGUAGES = ["zh-Hant", "zh-TW", "zh", "zh-Hans", "en"]
-
-
 @dataclass(frozen=True)
 class YoutubeTranscriptResult:
     section: str | None
@@ -97,51 +94,20 @@ def dedupe_sources(items: list[tuple[str | None, str, str]]) -> list[tuple[str |
     return result
 
 
-def fetch_youtube_caption(video_id: str, languages: list[str]) -> tuple[str, list[dict], str] | None:
-    try:
-        from youtube_transcript_api import YouTubeTranscriptApi
-    except ImportError as exc:
-        raise RuntimeError("youtube-transcript-api is not installed. Run: pip install -r requirements.txt") from exc
-
-    try:
-        if hasattr(YouTubeTranscriptApi, "get_transcript"):
-            transcript = YouTubeTranscriptApi.get_transcript(video_id, languages=languages)
-        else:
-            transcript = YouTubeTranscriptApi().fetch(video_id, languages=languages).to_raw_data()
-    except Exception as exc:
-        print(f"No YouTube caption fetched for {video_id}: {exc}")
-        return None
-
-    segments = []
-    text_parts = []
-    for segment in transcript:
-        text = str(segment.get("text", "")).replace("\n", " ").strip()
-        start = float(segment.get("start", 0))
-        duration = float(segment.get("duration", 0))
-        end = start + duration
-        if text:
-            text_parts.append(text)
-        segments.append({"start": start, "end": end, "text": text})
-    return "\n".join(text_parts), segments, ",".join(languages)
-
-
 def download_audio_with_ytdlp(url: str, output_dir: Path) -> Path:
     output_dir.mkdir(parents=True, exist_ok=True)
     template = output_dir / "audio.%(ext)s"
-    command = [
-        sys.executable,
-        "-m",
-        "yt_dlp",
-        "-f",
-        "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
-        "--no-playlist",
-        "-o",
-        str(template),
-        url,
-    ]
     try:
-        subprocess.run(command, check=True)
-    except subprocess.CalledProcessError as exc:
+        from yt_dlp import YoutubeDL
+
+        options = {
+            "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best",
+            "noplaylist": True,
+            "outtmpl": str(template),
+        }
+        with YoutubeDL(options) as downloader:
+            downloader.download([url])
+    except Exception as exc:
         raise RuntimeError(
             "yt-dlp audio download failed. YouTube may be blocking this video "
             "(for example HTTP 403), or yt-dlp may need to be updated."
@@ -259,7 +225,7 @@ def failed_transcript_result(
     text = (
         "此影片無法完成逐字稿轉錄，因此完整流程已略過這支影片並繼續處理其他內容。\n\n"
         f"失敗原因：{message}\n\n"
-        "可嘗試稍後重跑、更新 yt-dlp，或移除 --allow-audio-download 改為只使用 YouTube 字幕。"
+        "可嘗試稍後重跑，或更新 yt-dlp 後再執行。"
     )
     return YoutubeTranscriptResult(
         section=section,
@@ -333,47 +299,6 @@ def write_index(results: list[YoutubeTranscriptResult], output_dir: Path) -> Non
 def transcribe_one(section: str | None, title: str, youtube_id: str, args) -> YoutubeTranscriptResult:
     url = youtube_watch_url(youtube_id)
     output_dir = args.output_dir / f"{slugify(title)}-{youtube_id}"
-    languages = [language.strip() for language in args.caption_languages.split(",") if language.strip()]
-
-    if not args.skip_captions:
-        caption = fetch_youtube_caption(youtube_id, languages)
-        if caption is not None:
-            text, segments, caption_language = caption
-            result = YoutubeTranscriptResult(
-                section=section,
-                title=title,
-                youtube_id=youtube_id,
-                url=url,
-                output_dir=str(output_dir),
-                source="youtube_caption",
-                engine=None,
-                model=None,
-                language=caption_language,
-                text=text,
-                segments=segments,
-                created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-            )
-            write_result(result)
-            return result
-
-    if not args.allow_audio_download:
-        reason = "Caption fetching was skipped." if args.skip_captions else "No YouTube caption was available."
-        result = YoutubeTranscriptResult(
-            section=section,
-            title=title,
-            youtube_id=youtube_id,
-            url=url,
-            output_dir=str(output_dir),
-            source="needs_audio",
-            engine=None,
-            model=None,
-            language=args.language,
-            text=f"{reason} Re-run with --allow-audio-download to transcribe audio if you have the right to do so.",
-            segments=[],
-            created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        )
-        write_result(result)
-        return result
 
     try:
         text, segments, audio_path = transcribe_from_audio(url, output_dir, args)
@@ -409,9 +334,6 @@ def main() -> int:
     parser.add_argument("urls", nargs="*", help="YouTube URLs or IDs.")
     parser.add_argument("--sources-json", type=Path, help="video_sources.json generated by inspect_week_videos.py.")
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
-    parser.add_argument("--caption-languages", default=",".join(DEFAULT_LANGUAGES))
-    parser.add_argument("--allow-audio-download", action="store_true", help="Use yt-dlp to fetch audio if captions are unavailable.")
-    parser.add_argument("--skip-captions", action="store_true", help="Skip YouTube caption lookup and transcribe from downloaded audio directly.")
     parser.add_argument("--engine", choices=["openai", "whisper"], default="openai")
     parser.add_argument("--model", default="gpt-4o-mini-transcribe")
     parser.add_argument("--language", default="zh")

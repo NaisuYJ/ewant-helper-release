@@ -1,164 +1,109 @@
-﻿# ewant-helper
+# ewant-helper
 
-`ewant-helper` 是一個本機工具，用來自動擷取 ewant 課程資料，整理影片、逐字稿、測驗內容，並可選擇性產生本機「答案建議」。
+`ewant-helper` 是一個 ewant 課程學習輔助工具，可以自動整理課程內容、下載影片音訊並轉錄、擷取測驗題目、產生 AI 答案建議，並在使用者確認下輔助點選答案。
 
-使用注意事項：
+本工具不會自動提交測驗。使用者仍需人工檢查答案，並在 ewant 網頁中手動按「下一步」、「完成作答」與確認完成作答。
 
-- 不自動提交答案。
-- 不操作 ewant 作答頁完成作答。
-- 不覆蓋 `quiz_navigation_qa.json`。
-- AI 產生內容一律視為「答案建議」，仍需人工確認。
+## 我該用哪個版本？
 
-## 懶人包啟用方法
+如果你只是想使用工具，請下載 **GUI Windows 發布版**：
 
-### 第一次使用
+- 不需要安裝 Python。
+- 不需要建立 `.venv`。
+- 不需要執行 `pip install`。
+- 解壓縮後雙擊 `ewant-helper.exe`。
 
-```powershell
-cd <下載後的 ewant-helper-release 資料夾>
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m playwright install chromium
-.\.venv\Scripts\python.exe build_week_content.py --help
-```
+如果你想修改程式、看原始碼，或用 PowerShell 指令控制每個步驟，才使用 **CLI / 原始碼版**。
 
-### 設定 OpenAI API Key
+| 版本 | 適合對象 | 使用方式 |
+| --- | --- | --- |
+| GUI Windows 發布版 | 一般使用者 | 從 GitHub Releases 下載 zip，解壓縮後雙擊 `ewant-helper.exe` |
+| CLI / 原始碼版 | 進階使用者或想改程式的人 | clone repo 後建立 `.venv`、安裝套件、用 PowerShell 執行指令 |
 
-需要轉錄音訊或使用 AI 解題時，請建立 `.env`：
+## GUI Windows 發布版快速開始
 
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
+1. 到 GitHub Releases 下載：
 
-### 設定 config.json
+   ```text
+   ewant-helper-gui-onedir-windows.zip
+   ```
 
-請先編輯 `config.json`，填入真實的 `course_url` 和 `course_name`。
+2. 解壓縮 zip。
 
-### 第一次登入 ewant
+3. 進入解壓縮後的資料夾：
 
-第一次使用需要讓 Playwright 儲存登入狀態：
+   ```text
+   ewant-helper
+   ```
 
-```powershell
-.\.venv\Scripts\python.exe run_weekly.py --login
-```
+4. 雙擊：
 
-流程：
+   ```text
+   ewant-helper.exe
+   ```
 
-1. 瀏覽器會自動開啟 ewant。
-2. 如果網頁打開後出現「管理者專用」登入畫面，請先按下紅色方框標示的 ewant 按鈕，跳轉到一般登入畫面。
-3. 請手動登入，必要時完成驗證。
-4. <span style="color:red"><strong>登入完成後，請回到 PowerShell 按 Enter。</strong></span>
-5. 登入狀態會儲存在 `data/session/storage_state.json`。
+5. 不要只複製單一 exe。請保留整個 `ewant-helper` 資料夾，否則瀏覽器自動化、轉錄與內部執行器可能無法運作。
 
-### 跑完整流程（含 AI 答案建議與輔助點選檢查）
+GUI 發布版不需要你手動建立 `.venv`，也不需要手動安裝 Playwright 或 Python 套件。
 
-完整流程會抓資料、轉錄、擷取測驗、AI 解題，並用 dry-run 檢查 AI 答案會對應到哪些頁面選項。
+## GUI 操作流程
 
-執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`，不能保留 `PASTE_EWANT_COURSE_MAP_URL_HERE` 或 `PASTE_FULL_COURSE_NAME_HERE`。
+### 1. 填寫基本設定
 
-<span style="color:red"><strong>重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。</strong></span>
+在 GUI 中填入：
 
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
-```
+- `course_url`：ewant 課程頁網址，例如 `https://cou08.ewant.org/course/view.php?id=242`。
+- `course_name`：完整課程名稱，例如 `生成式AI輔助的Python物理模擬實驗（SOS計畫2026）`。
+- OpenAI API Key：需要音訊轉錄與 AI 解題時才需要。
+- 週次：例如 `第一週`、`第二週`。
 
-確認 dry-run 結果合理後，才使用實際輔助點選版。每個測驗填完後會暫停，請在瀏覽器中手動按「下一步」並手動完成作答；程式會自動偵測成績頁，讀取分數後繼續下一個測驗：
+API Key 會儲存在本機 `.env`，請不要分享這個檔案。
 
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
-```
+### 2. 第一次登入 ewant
 
-如果已確認 dry-run 結果穩定，且不想每題都輸入 `y`，可以使用不逐題確認版：
+按下 GUI 裡的「第一次登入 ewant」。
 
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
-```
+瀏覽器會自動開啟 ewant。請手動登入，必要時完成驗證。登入成功後，程式會偵測頁面上的「嗨，使用者名稱」並自動儲存登入狀態。
 
-<span style="color:red"><strong>不逐題確認版會直接點選匹配成功的選項；仍不會自動按「下一步」或「完成作答」。每個測驗都需要你手動提交；程式偵測到成績頁後會讀取分數並繼續下一個測驗。</strong></span>
+如果網頁打開後出現「管理者專用」登入畫面，請先按下紅色方框標示的 ewant 按鈕，跳轉到一般登入畫面。
 
-<span style="color:red"><strong>逐題確認版只會在你確認後點選選項；程式不會自動提交答案。每個測驗手動提交後，程式會讀取分數並寫入 log。</strong></span>
+![管理者專用登入頁，請點擊紅框內的 ewant 按鈕](docs/images/ewant-general-login-v2.svg)
 
-## 詳細版使用方法
-
-以下是較完整的操作說明，適合需要了解每個設定與輸出位置時參考。
-
-## 第一次啟動（PowerShell）
-
-第一次使用時，請先建立虛擬環境 `.venv`。
-
-```powershell
-cd <下載後的 ewant-helper-release 資料夾>
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m playwright install chromium
-.\.venv\Scripts\python.exe build_week_content.py --help
-```
-
-PowerShell 不能使用：
-
-```powershell
-.\.venv\Scripts\activate
-```
-
-如果你想啟用虛擬環境，請使用：
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-如果 PowerShell 擋下執行權限，可改用：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File .\.venv\Scripts\Activate.ps1
-```
-
-啟用後可以直接執行：
-
-```powershell
-python build_week_content.py --help
-```
-
-如果不想啟用虛擬環境，也可以一直使用：
-
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --help
-```
-
-## 設定 OpenAI API Key
-
-需要轉錄音訊或使用 AI 解題時，請建立 `.env`：
-
-```powershell
-Copy-Item .env.example .env
-notepad .env
-```
-
-內容範例：
+登入狀態會儲存在：
 
 ```text
-OPENAI_API_KEY=你的 API key
-OPENAI_MODEL=gpt-5.6-terra
+data\session\storage_state.json
 ```
 
-`.env` 是私密檔案，請不要分享給他人。
+### 3. 開始完整流程
 
-## 設定 config.json
+GUI 預設會執行完整流程：
 
-請編輯 `config.json`：
+1. 抓取課程資料。
+2. 擷取影片來源。
+3. 下載影片音訊並轉錄。
+4. 擷取測驗首頁。
+5. 擷取測驗題目頁。
+6. 自動標記該週可手動完成的活動。
+7. AI 解題並產生答案建議。
+8. 輔助點選答案。
+9. 等待你在瀏覽器中手動提交測驗。
+10. 自動偵測成績頁並讀取分數。
 
-```json
-{
-  "ewant_url": "https://www.ewant.org/?redirect=0",
-  "course_url": "貼上課程地圖頁面的網址",
-  "course_name": "完整課程名稱",
-  "output_dir": "data/courses",
-  "session_dir": "data/session",
-  "session_file": "storage_state.json",
-  "headless": false
-}
-```
+輔助點選只會點選答案選項，不會點「下一步」、「完成作答」或任何提交按鈕。
 
-### 如何取得 course_url 與 course_name
+### 4. 測驗填完後要做什麼？
+
+當工具填完某個測驗後，請在瀏覽器中人工檢查答案，接著手動操作：
+
+1. 按「下一步」。
+2. 按「完成作答」。
+3. 彈出確認視窗後，再次按「完成作答」。
+4. 看到成績頁後，程式會自動讀取分數並繼續下一個測驗。
+
+你不需要回到 PowerShell 按 Enter。
+
+## 如何取得 course_url 與 course_name
 
 先在 ewant 課程列表手動點入「進入課程」。
 
@@ -168,7 +113,11 @@ OPENAI_MODEL=gpt-5.6-terra
 
 ![課程地圖選單示意圖](docs/images/course-map-menu-v2.svg)
 
-進入課程地圖後，把瀏覽器網址列的網址貼到 `course_url`。
+`course_url` 可以填 ewant 課程頁網址，例如：
+
+```text
+https://cou08.ewant.org/course/view.php?id=242
+```
 
 `course_name` 請直接完整複製 ewant 顯示的課程名稱，例如：
 
@@ -176,72 +125,61 @@ OPENAI_MODEL=gpt-5.6-terra
 生成式AI輔助的Python物理模擬實驗（SOS計畫2026）
 ```
 
-## 第一次登入 ewant
+## GUI 常見問題
 
-第一次使用需要讓 Playwright 儲存登入狀態：
+### `ewant-helper.exe` 和 `ewant-helper-runner.exe` 差在哪？
 
-```powershell
-.\.venv\Scripts\python.exe run_weekly.py --login
+`ewant-helper.exe` 是你要開啟的 GUI 主程式。
+
+`ewant-helper-runner.exe` 是 GUI 內部用來執行抓資料、轉錄、解題等流程的執行器。一般使用者不需要直接開啟它，也不要刪除它。
+
+### GUI 版需要 Python 嗎？
+
+不需要。GitHub Releases 下載的 GUI Windows 發布版已經打包好需要的執行環境。
+
+只有使用 CLI / 原始碼版時，才需要安裝 Python、建立 `.venv`、執行 `pip install`。
+
+### 為什麼一定要保留整個資料夾？
+
+GUI 版不是單一 exe 就能完整運作。資料夾內還包含瀏覽器自動化元件、內部執行器、設定檔、說明文件與必要資源。
+
+請解壓縮後保留整個 `ewant-helper` 資料夾，不要只複製 `ewant-helper.exe`。
+
+### API Key 放在哪裡？
+
+OpenAI API Key 會寫入本機 `.env`。這是私密檔案，請不要上傳或分享。
+
+### 登入狀態存在哪裡？
+
+登入狀態儲存在：
+
+```text
+data\session\storage_state.json
 ```
 
-如果你還沒設定 `course_url`，這個指令會先開啟 ewant 首頁讓你登入。登入完成後，請再回來設定 `config.json` 的 `course_url` 和 `course_name`，否則無法抓課程資料。
+這個檔案代表你的登入 session，請不要分享。
 
-流程：
+### 輸出檔案在哪裡？
 
-1. 瀏覽器會自動開啟 ewant。
-2. 如果網頁打開後出現「管理者專用」登入畫面，請先按下紅色方框標示的 ewant 按鈕，跳轉到一般登入畫面。
-3. 請手動登入，必要時完成驗證。
-4. <span style="color:red"><strong>登入完成後，請回到 PowerShell 按 Enter。</strong></span>
-5. 登入狀態會儲存在 `data/session/storage_state.json`。
+主要輸出會在：
 
-![管理者專用登入頁，請點擊紅框內的 ewant 按鈕](docs/images/ewant-general-login-v2.svg)
-
-
-## 跑完整流程（含 AI 答案建議與輔助點選檢查）
-
-這是最常用的完整指令，會抓課程內容、影片逐字稿、檢查並按下該週可用的「標記為完成」按鈕、擷取測驗導覽 QA、產生答案建議，並用 dry-run 檢查 AI 答案會對應到哪些頁面選項。
-
-### 完整流程：抓資料、轉錄、擷取測驗、AI 解題、輔助點選檢查
-
-適合從頭取得某週內容，並在最後產生答案建議與輔助點選檢查紀錄。
-
-執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`，不能保留 `PASTE_EWANT_COURSE_MAP_URL_HERE` 或 `PASTE_FULL_COURSE_NAME_HERE`。
-
-<span style="color:red"><strong>重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。</strong></span>
-
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
+```text
+data\courses\[course]\week-[date]\
 ```
 
-確認 dry-run 結果合理後，才使用實際輔助點選版。每個測驗填完後會暫停，請在瀏覽器中手動按「下一步」並手動完成作答；程式會自動偵測成績頁，讀取分數後繼續下一個測驗：
-
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
-```
-
-如果已確認 dry-run 結果穩定，且不想每題都輸入 `y`，可以使用不逐題確認版：
-
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
-```
-
-<span style="color:red"><strong>不逐題確認版會直接點選匹配成功的選項；仍不會自動按「下一步」或「完成作答」。每個測驗都需要你手動提交；程式偵測到成績頁後會讀取分數並繼續下一個測驗。</strong></span>
-
-<span style="color:red"><strong>逐題確認版只會在你確認後點選選項；程式不會自動提交答案。每個測驗手動提交後，程式會讀取分數並寫入 log。</strong></span>
-
-輸出位置：
+週次內容會在：
 
 ```text
 data\courses\[course]\week-[date]\content\第一週\
 ```
 
-解題總索引：
+答案總索引會在：
 
 ```text
 data\courses\[course]\week-[date]\content\第一週\quiz_answers_index.md
 ```
 
-各測驗答案：
+各測驗答案會在：
 
 ```text
 content\第一週\某單元\quiz_navigation_qa\某測驗\
@@ -250,192 +188,232 @@ content\第一週\某單元\quiz_navigation_qa\某測驗\
   quiz_answers.json
 ```
 
-如果題目頁含有圖片，工具會把題目區塊截圖保存在同一個測驗資料夾的 `images\` 內，並在 AI 解題時一併提供給支援圖片輸入的模型判讀。
-
-如果已經抓過課程地圖與內容，只想用既有資料重新解題：
-
-```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --skip-fetch --skip-video-sources --skip-quizzes --skip-transcribe --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
-```
-
-## 答案建議輔助點選
-
-這個功能會根據 `quiz_answers.json` 開啟測驗頁，嘗試比對 AI 答案建議與頁面選項。
-
-<span style="color:red"><strong>此功能不會自動提交答案，也不會點擊「提交」、「送出」、「完成作答」、「全部提交並完成」等按鈕。實際提交仍需人工檢查後手動完成。</strong></span>
-
-先 dry-run 檢查會點選哪些選項：
-
-```powershell
-.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --dry-run
-```
-
-確認 dry-run 結果合理後，啟用輔助點選：
-
-```powershell
-.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --no-dry-run --require-confirm --pause-after-each-quiz --read-score-after-submit
-```
-
-非 dry-run 時，每題點選前都會顯示 AI 建議答案、信心分數與理由，並要求輸入 `y` 才會點選。匹配不唯一或信心不足時會標記為 `needs_manual_review`。
-
-每個測驗填完後，PowerShell 會提示你：
-
-```text
-已自動填寫本測驗答案。若要繳交，請在瀏覽器中手動按下一步、完成作答，並確認完成作答。
-程式會自動偵測成績頁，讀取分數後繼續下一個測驗。
-```
-
-你手動提交後，程式會自動偵測目前頁面的分數，寫入 log，然後才繼續下一個測驗。
-
-輔助點選紀錄會輸出在：
+輔助點選與分數紀錄會在：
 
 ```text
 content\第一週\apply_quiz_answers_log.md
 content\第一週\apply_quiz_answers_log.json
 ```
 
-如果只想建立課程內容，不解題：
+### 工具會自動提交測驗嗎？
+
+不會。工具只會輔助點選答案。送出測驗前，請你自己檢查答案，並手動提交。
+
+## CLI / 原始碼版使用方式
+
+以下內容是進階使用方式。一般使用者建議使用 GUI Windows 發布版。
+
+### 1. 下載原始碼
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages
+git clone https://github.com/NaisuYJ/ewant-helper-release.git
+cd ewant-helper-release
 ```
 
-## 答案建議輸出位置
+### 2. 建立 Python 環境
 
-每個測驗資料夾會輸出：
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe build_week_content.py --help
+```
+
+### 3. 設定 OpenAI API Key
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+`.env` 範例：
 
 ```text
-content\第一週\某單元\quiz_navigation_qa\某測驗\
-  quiz_navigation_qa.json
-  quiz_answers.md
-  quiz_answers.json
+OPENAI_API_KEY=你的 API key
+OPENAI_MODEL=gpt-5.6-terra
 ```
 
-週次總索引會輸出：
+### 4. 設定 config.json
+
+請編輯 `config.json`，填入真實的課程資訊：
+
+```json
+{
+  "ewant_url": "https://www.ewant.org/?redirect=0",
+  "course_url": "https://cou08.ewant.org/course/view.php?id=242",
+  "course_name": "生成式AI輔助的Python物理模擬實驗（SOS計畫2026）",
+  "target_course_name": "生成式AI輔助的Python物理模擬實驗（SOS計畫2026）",
+  "output_dir": "data/courses",
+  "session_dir": "data/session",
+  "session_file": "storage_state.json",
+  "headless": false
+}
+```
+
+### 5. 第一次登入
+
+```powershell
+.\.venv\Scripts\python.exe run_weekly.py --login
+```
+
+瀏覽器開啟後請手動登入。登入完成後，程式會自動偵測登入狀態並儲存 session。
+
+### 6. 啟動 GUI 原始碼版
+
+```powershell
+.\.venv\Scripts\python.exe gui_app.py
+```
+
+## CLI 常用指令
+
+### 完整流程：抓資料、轉錄、擷取測驗、AI 解題、輔助點選
+
+執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`。
+
+重要：執行此命令後將自動化執行，途中會自動開啟視窗並擷取內容，不須手動操作干擾。每個測驗填完後，請在瀏覽器中人工檢查並手動提交。
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+```
+
+### 先模擬輔助點選，不真的點答案
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
+```
+
+### 只抓資料、轉錄、擷取測驗、AI 解題，不輔助點選
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both
+```
+
+### 已經抓過資料，只重新解題
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --skip-fetch --skip-video-sources --skip-quizzes --skip-transcribe --solve-quizzes --quiz-solver ai --quiz-output-format both
+```
+
+### 只做輔助點選
+
+先模擬：
+
+```powershell
+.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --dry-run
+```
+
+實際輔助點選：
+
+```powershell
+.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --no-dry-run --no-require-confirm --pause-after-each-quiz --read-score-after-submit
+```
+
+## 常用功能說明
+
+- 抓取課程資料：進入 ewant 課程，讀取課程地圖與週次內容。
+- 擷取影片來源：找出該週影片與 YouTube ID。
+- 下載音訊轉錄：直接下載影片音訊，使用 OpenAI 轉成逐字稿。
+- 擷取測驗：擷取測驗首頁、題目頁與選項內容。
+- 擷取圖片題：題目含圖片時，保存題目區塊截圖供 AI 判讀。
+- 自動標記完成：若該週活動有「標記為完成」按鈕，會先標記完成，避免測驗被鎖住。
+- AI 解題：根據逐字稿與題目產生答案建議、理由、信心分數與 evidence。
+- 輔助點選答案：根據答案建議比對頁面選項並點選。
+- 手動提交：使用者人工檢查後，在 ewant 頁面手動提交。
+- 自動偵測分數：提交後工具偵測成績頁並記錄分數。
+
+## 輸出位置
+
+主要資料：
+
+```text
+data\courses\[course]\week-[date]\
+```
+
+逐字稿：
+
+```text
+content\第一週\某單元\某影片\transcript.md
+content\第一週\某單元\某影片\transcript.json
+```
+
+測驗題目：
+
+```text
+content\第一週\某單元\quiz_navigation_qa\某測驗\quiz_navigation_qa.json
+```
+
+AI 答案建議：
+
+```text
+content\第一週\某單元\quiz_navigation_qa\某測驗\quiz_answers.md
+content\第一週\某單元\quiz_navigation_qa\某測驗\quiz_answers.json
+```
+
+週次答案索引：
 
 ```text
 content\第一週\quiz_answers_index.md
 ```
 
-可以用這個指令快速找出答案檔：
+輔助點選與分數紀錄：
 
-```powershell
-Get-ChildItem data\courses -Recurse -Filter quiz_answers.md
+```text
+content\第一週\apply_quiz_answers_log.md
+content\第一週\apply_quiz_answers_log.json
 ```
 
-## 常用參數說明
+## 安全提醒
 
-- `--week-keyword`：指定週次關鍵字，例如 `"第一週"`、`"第二週"`。
-- `--skip-fetch`：不重新進 ewant 抓課程地圖，使用既有資料。
-- `--skip-video-sources`：略過影片來源擷取。
-- `--skip-mark-complete`：略過自動按下該週活動的「標記為完成」按鈕。
-- `--skip-quizzes`：略過測驗首頁擷取。
-- `--skip-transcribe`：略過影片逐字稿產生。
-- `--allow-audio-download`：允許下載 YouTube 音訊再轉錄。
-- `--skip-captions`：跳過 YouTube 字幕查詢，直接下載音訊轉錄；目前此課程影片沒有 YouTube 字幕，建議加上。
-- `--engine openai|whisper`：指定轉錄引擎。
-- `--model`：指定轉錄模型，例如 `gpt-4o-mini-transcribe`。
-- `--language zh`：指定轉錄語言為中文。
-- `--chunk-seconds`：長音訊切段秒數，常用 `300`。
-- `--run-quiz-navigation-qa`：執行測驗導覽 QA 擷取。
-- `--capture-question-pages`：擷取題目頁內容，解題時建議加上。
-- `--solve-quizzes`：啟用本機答案建議產生。
-- `--quiz-solver local|ai`：`local` 使用逐字稿檢索規則，`ai` 使用 OpenAI 輔助解題。
-- `--quiz-ai-model`：覆蓋 `.env` 裡的 `OPENAI_MODEL`。
-- `--quiz-evidence-count`：每題提供給解題器的逐字稿證據數量，預設 `5`。
-- `--quiz-output-format markdown|json|both`：答案輸出格式，預設 `both`。
-- `--apply-quiz-answers`：啟用答案建議輔助點選。
-- `--apply-dry-run` / `--no-apply-dry-run`：是否只模擬點選；預設 `--apply-dry-run`。
-- `--apply-require-confirm` / `--no-apply-require-confirm`：實際點選時是否逐題確認；預設 `--apply-require-confirm`。
-- `--apply-pause-after-each-quiz` / `--no-apply-pause-after-each-quiz`：每個測驗填完後是否等待使用者手動提交；預設啟用。
-- `--apply-read-score-after-submit` / `--no-apply-read-score-after-submit`：使用者手動提交後是否自動偵測成績頁並讀取分數；預設啟用。
+- 本工具不會自動提交測驗。
+- AI 答案只是答案建議，仍需人工確認。
+- 使用者必須自行檢查答案，並在 ewant 網頁中手動提交。
+- 不要分享 `.env`。
+- 不要分享 `data\session`，裡面可能包含登入狀態。
+- 不要分享 `data\courses`，裡面可能包含課程內容、題目、答案建議與個人操作紀錄。
 
-## 單獨操作指令
+## 疑難排解
 
-只抓課程地圖：
+### GUI 打不開或一閃而過
+
+請確認你是從完整解壓縮後的 `ewant-helper` 資料夾中開啟 `ewant-helper.exe`，不是只複製單一 exe。
+
+### 找不到登入狀態
+
+請先執行 GUI 裡的「第一次登入 ewant」，或 CLI：
 
 ```powershell
-.\.venv\Scripts\python.exe run_weekly.py --weekly
-```
-
-只抓第一週影片來源：
-
-```powershell
-.\.venv\Scripts\python.exe inspect_week_videos.py --week-keyword "第一週" --wait-ms 1200
-```
-
-只轉錄影片來源：
-
-```powershell
-.\.venv\Scripts\python.exe transcribe_youtube.py --sources-json "data\courses\sos-python-physics-ai-2026\week-2026-07-15\video_sources.json" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300
-```
-
-只抓測驗首頁：
-
-```powershell
-.\.venv\Scripts\python.exe inspect_week_quizzes.py --week-keyword "第一週"
-```
-
-只檢查並標記某週活動完成：
-
-```powershell
-.\.venv\Scripts\python.exe mark_week_complete.py --week-keyword "第一週"
-```
-
-只跑測驗導覽 QA：
-
-```powershell
-.\.venv\Scripts\python.exe qa_quiz_navigation.py --week-keyword "第一週" --capture-question-pages
-```
-
-建立測驗學習輔助包：
-
-```powershell
-.\.venv\Scripts\python.exe build_quiz_study_packet.py --quiz-json "測驗資料夾\quiz_navigation_qa.json" --section-dir "content\第一週\單元資料夾"
-```
-
-## 常見錯誤
-
-### `.\.venv\Scripts\activate` 無法辨識
-
-PowerShell 的啟用檔是 `Activate.ps1`，不是 `activate`。
-
-也請先確認你已經建立虛擬環境：
-
-```powershell
-python -m venv .venv
+.\.venv\Scripts\python.exe run_weekly.py --login
 ```
 
 ### `No week output folder found`
 
-通常是使用了 `--skip-fetch`，但本機還沒有任何週次資料。
+通常是第一次使用卻勾選或指定了「跳過重新抓課程資料」。第一次請先完整抓取課程資料。
 
-解法：第一次請不要加 `--skip-fetch`，或先執行：
+### 找不到影片或測驗
 
-```powershell
-.\.venv\Scripts\python.exe run_weekly.py --weekly
-```
+請確認：
 
-### YouTube 轉錄出現 `HTTP Error 403: Forbidden`
+- `course_url` 是正確的 ewant 課程頁。
+- `course_name` 和 ewant 顯示的課程名稱一致。
+- `--week-keyword` 對應課程地圖裡的週次文字，例如 `第一週`、`第二週`。
+- 已成功登入 ewant。
 
-這通常是 YouTube 暫時阻擋該影片的音訊下載，或本機的 `yt-dlp` 需要更新。
+### YouTube 音訊下載失敗
 
-目前完整流程會自動略過該影片、保留失敗原因，並繼續處理其他影片與測驗。失敗紀錄會出現在該影片資料夾的 `transcript.md` / `transcript.json`。
-
-若很多影片都失敗，可先更新套件後再重跑：
+這通常是 YouTube 暫時阻擋下載，或本機套件需要更新。CLI 原始碼版可嘗試：
 
 ```powershell
 .\.venv\Scripts\python.exe -m pip install -U yt-dlp
 ```
 
-如果想恢復「優先抓 YouTube 字幕，沒有字幕才下載音訊」的模式，執行完整流程時可移除 `--skip-captions`。
+GUI 發布版若遇到大量影片下載失敗，請下載新版 Release。
 
 ### 沒有產生答案檔
 
 請確認：
 
-- 指令有加 `--solve-quizzes`。
-- 測驗導覽有加 `--capture-question-pages`。
-- 同單元底下有 `transcript.json`。
-- `.env` 裡有 `OPENAI_API_KEY`。
-- `quiz_navigation_qa.json` 內真的有題目內容。
+- 已設定 OpenAI API Key。
+- 已啟用 AI 解題。
+- 測驗題目已成功擷取。
+- 同單元底下有逐字稿。
+- 題目內容不是被 ewant 鎖住或尚未開放。

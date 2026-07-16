@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
 from dataclasses import dataclass
@@ -15,8 +16,36 @@ from markdownify import markdownify as md
 from playwright.sync_api import Page, TimeoutError as PlaywrightTimeoutError, sync_playwright
 
 
-ROOT = Path(__file__).resolve().parent
+ROOT = Path(sys.executable).resolve().parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent
 CONFIG_PATH = ROOT / "config.json"
+BUNDLED_PLAYWRIGHT_BROWSERS = ROOT / "ms-playwright"
+if BUNDLED_PLAYWRIGHT_BROWSERS.exists():
+    os.environ.setdefault("PLAYWRIGHT_BROWSERS_PATH", str(BUNDLED_PLAYWRIGHT_BROWSERS))
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except AttributeError:
+    pass
+
+DEFAULT_LOGIN_CHECK_TEXT = [
+    "嗨，",
+    "logout",
+    "log out",
+    "my courses",
+    "dashboard",
+    "我的課程",
+    "登出",
+    "個人檔案",
+    "儀表板",
+]
+DEFAULT_LOGIN_REQUIRED_TEXT = [
+    "login",
+    "log in",
+    "sign in",
+    "登入",
+    "管理者專用",
+]
 
 
 @dataclass(frozen=True)
@@ -106,17 +135,65 @@ def contains_any(text: str, keywords: Iterable[str]) -> bool:
     return any(keyword.lower() in lowered for keyword in keywords)
 
 
+def merged_keywords(config: dict, key: str, defaults: list[str]) -> list[str]:
+    configured = [str(item).strip() for item in config.get(key, []) if str(item).strip()]
+    return list(dict.fromkeys([*configured, *defaults]))
+
+
 def is_logged_in(page: Page, config: dict) -> bool:
     if "login" in page.url.lower():
         return False
     text = visible_text(page)
-    login_markers = config.get("login_check_text", [])
-    required_markers = config.get("login_required_text", [])
+    if has_ewant_greeting(text):
+        return True
+    login_markers = merged_keywords(config, "login_check_text", DEFAULT_LOGIN_CHECK_TEXT)
+    required_markers = merged_keywords(config, "login_required_text", DEFAULT_LOGIN_REQUIRED_TEXT)
     if contains_any(text, login_markers):
         return True
     if contains_any(text, required_markers):
         return False
     return bool(session_path(config).exists())
+
+
+def has_ewant_greeting(text: str) -> bool:
+    return "嗨，" in text or "嗨," in text
+
+
+def login_completed_without_saved_session(page: Page, config: dict) -> bool:
+    if "login" in page.url.lower():
+        return False
+    text = visible_text(page)
+    if has_ewant_greeting(text):
+        return True
+    login_markers = merged_keywords(config, "login_check_text", DEFAULT_LOGIN_CHECK_TEXT)
+    required_markers = merged_keywords(config, "login_required_text", DEFAULT_LOGIN_REQUIRED_TEXT)
+    if contains_any(text, login_markers):
+        return True
+    if contains_any(text, required_markers):
+        return False
+    return looks_like_course_page(page.url)
+
+
+def wait_for_manual_login(page: Page, config: dict) -> bool:
+    timeout_seconds = int(config.get("login_auto_detect_timeout_seconds", 600))
+    poll_seconds = int(config.get("login_auto_detect_poll_seconds", 2))
+    deadline = datetime.now().timestamp() + timeout_seconds
+    print("Waiting for login to complete automatically...")
+    print("After you finish logging in in the browser, this tool will continue by itself.")
+    while datetime.now().timestamp() < deadline:
+        try:
+            page = current_active_page(page.context, page)
+            try:
+                page.wait_for_load_state("domcontentloaded", timeout=1000)
+            except PlaywrightTimeoutError:
+                pass
+            if login_completed_without_saved_session(page, config):
+                print(f"Login detected at: {page.url}")
+                return True
+        except Exception as exc:
+            print(f"Login detection retrying: {exc}")
+        page.wait_for_timeout(max(1, poll_seconds) * 1000)
+    return False
 
 
 def save_session(context, config: dict) -> None:
@@ -385,7 +462,12 @@ def manual_login(config: dict) -> None:
         print("A browser window is open. Please log in to ewant manually.")
         print("Complete CAPTCHA/MFA if needed. Do not close the browser.")
         print(f"Login started at: {login_start_url}")
-        input("After login succeeds, press Enter here to save the session...")
+        if not wait_for_manual_login(page, config):
+            browser.close()
+            raise TimeoutError(
+                "Login was not detected before timeout. "
+                "Run --login again and keep the browser open until login completes."
+            )
         save_session(context, config)
         browser.close()
     print(f"Saved session to {session_path(config)}")
@@ -780,8 +862,13 @@ def weekly_run(config: dict) -> Path:
         if not is_logged_in(page, config):
             print("The saved session is not logged in for this course page.")
             print("Please log in manually in the opened browser window.")
-            print("Complete CAPTCHA/MFA if needed, then make sure the browser leaves the login page.")
-            input("After login succeeds, press Enter here to continue...")
+            print("Complete CAPTCHA/MFA if needed. The tool will continue automatically after login is detected.")
+            if not wait_for_manual_login(page, config):
+                browser.close()
+                raise TimeoutError(
+                    "Login was not detected before timeout. "
+                    "Run --login again and keep the browser open until login completes."
+                )
             save_session(context, config)
             goto_with_wait(page, course_url)
             print(f"Current URL after re-login: {page.url}")

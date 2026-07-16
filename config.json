@@ -1,8 +1,8 @@
 {
   "ewant_url": "https://www.ewant.org/?redirect=0",
-  "course_url": "PASTE_EWANT_COURSE_MAP_URL_HERE",
-  "course_name": "PASTE_FULL_COURSE_NAME_HERE",
-  "target_course_name": "PASTE_FULL_COURSE_NAME_HERE",
+  "course_url": "https://cou08.ewant.org/course/view.php?id=242",
+  "course_name": "生成式AI輔助的Python物理模擬實驗（SOS計畫2026）",
+  "target_course_name": "生成式AI輔助的Python物理模擬實驗（SOS計畫2026）",
   "target_course_keywords": [],
   "output_dir": "data/courses",
   "session_dir": "data/session",

@@ -20,6 +20,13 @@ from typing import Any
 from run_weekly import ROOT, configured_course_url, load_config, slugify
 
 
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except AttributeError:
+    pass
+
+
 DEFAULT_QUIZ_AI_MODEL = "gpt-4.1-mini"
 DEFAULT_OPENAI_BASE_URL = "https://api.openai.com/v1"
 TOKEN_RE = __import__("re").compile(r"[\w\u4e00-\u9fff]+", __import__("re").UNICODE)
@@ -109,6 +116,14 @@ def run_step(command: list[str]) -> None:
         print(f"Step failed with exit code {exc.returncode}:")
         print(" ".join(command))
         raise SystemExit(exc.returncode) from exc
+
+
+def script_command(script_name: str, *args: str) -> list[str]:
+    if getattr(sys, "frozen", False):
+        runner = ROOT / "ewant-helper-runner.exe"
+        executable = runner if runner.exists() else Path(sys.executable)
+        return [str(executable), "--tool", Path(script_name).stem, *args]
+    return [sys.executable, script_name, *args]
 
 
 def safe_slug(value: str) -> str:
@@ -1010,8 +1025,6 @@ def main() -> int:
     parser.add_argument("--run-quiz-navigation-qa", action="store_true", help="Click quiz navigation buttons and capture landing pages for QA.")
     parser.add_argument("--capture-question-pages", action="store_true", help="Capture full text if quiz navigation lands on a question page.")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip transcribe_youtube.py.")
-    parser.add_argument("--allow-audio-download", action="store_true", help="Allow yt-dlp audio fetch for videos without captions.")
-    parser.add_argument("--skip-captions", action="store_true", help="Skip YouTube caption lookup and transcribe from downloaded audio directly.")
     parser.add_argument("--engine", choices=["openai", "whisper"], default="openai")
     parser.add_argument("--model", default="gpt-4o-mini-transcribe")
     parser.add_argument("--language", default="zh")
@@ -1041,14 +1054,13 @@ def main() -> int:
             print("You can still run login first with:")
             print("  .\\.venv\\Scripts\\python.exe run_weekly.py --login")
             return 1
-        run_step([sys.executable, "run_weekly.py", "--weekly"])
+        run_step(script_command("run_weekly.py", "--weekly"))
 
     week_dir = args.week_dir.resolve() if args.week_dir else latest_week_dir(config)
     course_map = week_dir / "course_map.md"
 
     if not args.skip_video_sources:
-        run_step([
-            sys.executable,
+        run_step(script_command(
             "inspect_week_videos.py",
             "--course-map",
             str(course_map),
@@ -1056,37 +1068,34 @@ def main() -> int:
             args.week_keyword,
             "--wait-ms",
             str(args.wait_ms),
-        ])
+        ))
 
     if not args.skip_mark_complete and (not args.skip_quizzes or args.run_quiz_navigation_qa):
-        run_step([
-            sys.executable,
+        run_step(script_command(
             "mark_week_complete.py",
             "--course-map",
             str(course_map),
             "--week-keyword",
             args.week_keyword,
-        ])
+        ))
 
     if not args.skip_quizzes:
-        run_step([
-            sys.executable,
+        run_step(script_command(
             "inspect_week_quizzes.py",
             "--course-map",
             str(course_map),
             "--week-keyword",
             args.week_keyword,
-        ])
+        ))
 
     if args.run_quiz_navigation_qa:
-        command = [
-            sys.executable,
+        command = script_command(
             "qa_quiz_navigation.py",
             "--course-map",
             str(course_map),
             "--week-keyword",
             args.week_keyword,
-        ]
+        )
         if args.capture_question_pages:
             command.append("--capture-question-pages")
         run_step(command)
@@ -1095,8 +1104,7 @@ def main() -> int:
     transcripts_dir = week_dir / "transcripts_youtube"
 
     if not args.skip_transcribe:
-        command = [
-            sys.executable,
+        command = script_command(
             "transcribe_youtube.py",
             "--sources-json",
             str(video_sources),
@@ -1110,11 +1118,7 @@ def main() -> int:
             args.language,
             "--chunk-seconds",
             str(args.chunk_seconds),
-        ]
-        if args.allow_audio_download:
-            command.append("--allow-audio-download")
-        if args.skip_captions:
-            command.append("--skip-captions")
+        )
         run_step(command)
 
     content_root = organize_outputs(week_dir, transcripts_dir, args.week_keyword)
@@ -1127,14 +1131,13 @@ def main() -> int:
             output_format=args.quiz_output_format,
         )
     if args.apply_quiz_answers:
-        command = [
-            sys.executable,
+        command = script_command(
             "apply_quiz_answers.py",
             "--week-keyword",
             args.week_keyword,
             "--week-dir",
             str(week_dir),
-        ]
+        )
         command.append("--dry-run" if args.apply_dry_run else "--no-dry-run")
         command.append("--require-confirm" if args.apply_require_confirm else "--no-require-confirm")
         command.append("--pause-after-each-quiz" if args.apply_pause_after_each_quiz else "--no-pause-after-each-quiz")
