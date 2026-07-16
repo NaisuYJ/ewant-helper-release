@@ -1,4 +1,4 @@
-# ewant-helper
+﻿# ewant-helper
 
 `ewant-helper` 是一個本機工具，用來自動擷取 ewant 課程資料，整理影片、逐字稿、測驗內容，並可選擇性產生本機「答案建議」。
 
@@ -59,19 +59,19 @@ notepad .env
 <span style="color:red"><strong>重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。</strong></span>
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
 ```
 
 確認 dry-run 結果合理後，才使用實際輔助點選版。每個測驗填完後會暫停，請在瀏覽器中手動按「下一步」、手動完成作答並看到分數頁，再回到 PowerShell 按 Enter：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
 ```
 
 如果已確認 dry-run 結果穩定，且不想每題都輸入 `y`，可以使用不逐題確認版：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
 ```
 
 <span style="color:red"><strong>不逐題確認版會直接點選匹配成功的選項；仍不會自動按「下一步」或「完成作答」。每個測驗都需要你手動提交，看到分數頁後回到 PowerShell 按 Enter，程式才會讀取分數並繼續下一個測驗。</strong></span>
@@ -210,19 +210,19 @@ OPENAI_MODEL=gpt-5.6-terra
 <span style="color:red"><strong>重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。</strong></span>
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
 ```
 
 確認 dry-run 結果合理後，才使用實際輔助點選版。每個測驗填完後會暫停，請在瀏覽器中手動按「下一步」、手動完成作答並看到分數頁，再回到 PowerShell 按 Enter：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
 ```
 
 如果已確認 dry-run 結果穩定，且不想每題都輸入 `y`，可以使用不逐題確認版：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
 ```
 
 <span style="color:red"><strong>不逐題確認版會直接點選匹配成功的選項；仍不會自動按「下一步」或「完成作答」。每個測驗都需要你手動提交，看到分數頁後回到 PowerShell 按 Enter，程式才會讀取分數並繼續下一個測驗。</strong></span>
@@ -297,7 +297,7 @@ content\第一週\apply_quiz_answers_log.json
 如果只想建立課程內容，不解題：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages
 ```
 
 ## 答案建議輸出位置
@@ -331,7 +331,8 @@ Get-ChildItem data\courses -Recurse -Filter quiz_answers.md
 - `--skip-mark-complete`：略過自動按下該週活動的「標記為完成」按鈕。
 - `--skip-quizzes`：略過測驗首頁擷取。
 - `--skip-transcribe`：略過影片逐字稿產生。
-- `--allow-audio-download`：YouTube 沒有字幕時，允許下載音訊再轉錄。
+- `--allow-audio-download`：允許下載 YouTube 音訊再轉錄。
+- `--skip-captions`：跳過 YouTube 字幕查詢，直接下載音訊轉錄；目前此課程影片沒有 YouTube 字幕，建議加上。
 - `--engine openai|whisper`：指定轉錄引擎。
 - `--model`：指定轉錄模型，例如 `gpt-4o-mini-transcribe`。
 - `--language zh`：指定轉錄語言為中文。
@@ -366,7 +367,7 @@ Get-ChildItem data\courses -Recurse -Filter quiz_answers.md
 只轉錄影片來源：
 
 ```powershell
-.\.venv\Scripts\python.exe transcribe_youtube.py --sources-json "data\courses\sos-python-physics-ai-2026\week-2026-07-15\video_sources.json" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300
+.\.venv\Scripts\python.exe transcribe_youtube.py --sources-json "data\courses\sos-python-physics-ai-2026\week-2026-07-15\video_sources.json" --allow-audio-download --skip-captions --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300
 ```
 
 只抓測驗首頁：
@@ -427,7 +428,7 @@ python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -U yt-dlp
 ```
 
-如果只想使用 YouTube 既有字幕，不下載音訊，執行完整流程時可移除 `--allow-audio-download`。
+如果想恢復「優先抓 YouTube 字幕，沒有字幕才下載音訊」的模式，執行完整流程時可移除 `--skip-captions`。
 
 ### 沒有產生答案檔
 

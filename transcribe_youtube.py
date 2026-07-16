@@ -335,27 +335,29 @@ def transcribe_one(section: str | None, title: str, youtube_id: str, args) -> Yo
     output_dir = args.output_dir / f"{slugify(title)}-{youtube_id}"
     languages = [language.strip() for language in args.caption_languages.split(",") if language.strip()]
 
-    caption = fetch_youtube_caption(youtube_id, languages)
-    if caption is not None:
-        text, segments, caption_language = caption
-        result = YoutubeTranscriptResult(
-            section=section,
-            title=title,
-            youtube_id=youtube_id,
-            url=url,
-            output_dir=str(output_dir),
-            source="youtube_caption",
-            engine=None,
-            model=None,
-            language=caption_language,
-            text=text,
-            segments=segments,
-            created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
-        )
-        write_result(result)
-        return result
+    if not args.skip_captions:
+        caption = fetch_youtube_caption(youtube_id, languages)
+        if caption is not None:
+            text, segments, caption_language = caption
+            result = YoutubeTranscriptResult(
+                section=section,
+                title=title,
+                youtube_id=youtube_id,
+                url=url,
+                output_dir=str(output_dir),
+                source="youtube_caption",
+                engine=None,
+                model=None,
+                language=caption_language,
+                text=text,
+                segments=segments,
+                created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
+            )
+            write_result(result)
+            return result
 
     if not args.allow_audio_download:
+        reason = "Caption fetching was skipped." if args.skip_captions else "No YouTube caption was available."
         result = YoutubeTranscriptResult(
             section=section,
             title=title,
@@ -366,7 +368,7 @@ def transcribe_one(section: str | None, title: str, youtube_id: str, args) -> Yo
             engine=None,
             model=None,
             language=args.language,
-            text="No YouTube caption was available. Re-run with --allow-audio-download to transcribe audio if you have the right to do so.",
+            text=f"{reason} Re-run with --allow-audio-download to transcribe audio if you have the right to do so.",
             segments=[],
             created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         )
@@ -409,6 +411,7 @@ def main() -> int:
     parser.add_argument("--output-dir", type=Path, default=DEFAULT_OUTPUT_DIR)
     parser.add_argument("--caption-languages", default=",".join(DEFAULT_LANGUAGES))
     parser.add_argument("--allow-audio-download", action="store_true", help="Use yt-dlp to fetch audio if captions are unavailable.")
+    parser.add_argument("--skip-captions", action="store_true", help="Skip YouTube caption lookup and transcribe from downloaded audio directly.")
     parser.add_argument("--engine", choices=["openai", "whisper"], default="openai")
     parser.add_argument("--model", default="gpt-4o-mini-transcribe")
     parser.add_argument("--language", default="zh")

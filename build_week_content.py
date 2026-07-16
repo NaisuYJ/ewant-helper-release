@@ -1011,6 +1011,7 @@ def main() -> int:
     parser.add_argument("--capture-question-pages", action="store_true", help="Capture full text if quiz navigation lands on a question page.")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip transcribe_youtube.py.")
     parser.add_argument("--allow-audio-download", action="store_true", help="Allow yt-dlp audio fetch for videos without captions.")
+    parser.add_argument("--skip-captions", action="store_true", help="Skip YouTube caption lookup and transcribe from downloaded audio directly.")
     parser.add_argument("--engine", choices=["openai", "whisper"], default="openai")
     parser.add_argument("--model", default="gpt-4o-mini-transcribe")
     parser.add_argument("--language", default="zh")
@@ -1112,6 +1113,8 @@ def main() -> int:
         ]
         if args.allow_audio_download:
             command.append("--allow-audio-download")
+        if args.skip_captions:
+            command.append("--skip-captions")
         run_step(command)
 
     content_root = organize_outputs(week_dir, transcripts_dir, args.week_keyword)
