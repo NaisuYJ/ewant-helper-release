@@ -1021,6 +1021,9 @@ def main() -> int:
     parser.add_argument("--quiz-ai-model", help="Override OPENAI_MODEL for AI quiz solving.")
     parser.add_argument("--quiz-evidence-count", type=int, default=5, help="Evidence chunks per quiz answer.")
     parser.add_argument("--quiz-output-format", choices=["markdown", "json", "both"], default="both", help="Quiz answer output format.")
+    parser.add_argument("--apply-quiz-answers", action="store_true", help="Open quiz pages and assist selecting generated answer suggestions without submitting.")
+    parser.add_argument("--apply-dry-run", action=argparse.BooleanOptionalAction, default=True, help="Only show intended answer clicks. Default: true.")
+    parser.add_argument("--apply-require-confirm", action=argparse.BooleanOptionalAction, default=True, help="Ask before each real assisted click. Default: true.")
     args = parser.parse_args()
 
     config = load_config()
@@ -1118,6 +1121,18 @@ def main() -> int:
             evidence_count=args.quiz_evidence_count,
             output_format=args.quiz_output_format,
         )
+    if args.apply_quiz_answers:
+        command = [
+            sys.executable,
+            "apply_quiz_answers.py",
+            "--week-keyword",
+            args.week_keyword,
+            "--week-dir",
+            str(week_dir),
+        ]
+        command.append("--dry-run" if args.apply_dry_run else "--no-dry-run")
+        command.append("--require-confirm" if args.apply_require_confirm else "--no-require-confirm")
+        run_step(command)
     print(f"Organized content written to: {content_root}")
     print(f"Index: {content_root / 'index.md'}")
     return 0

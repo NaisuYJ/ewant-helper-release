@@ -50,17 +50,25 @@ notepad .env
 4. <span style="color:red"><strong>登入完成後，請回到 PowerShell 按 Enter。</strong></span>
 5. 登入狀態會儲存在 `data/session/storage_state.json`。
 
-### 跑完整流程（含 AI 答案建議）
+### 跑完整流程（含 AI 答案建議與輔助點選檢查）
 
-完整流程會抓資料、轉錄、擷取測驗、AI 解題，適合從頭取得某週內容，並在最後產生答案建議。
+完整流程會抓資料、轉錄、擷取測驗、AI 解題，並用 dry-run 檢查 AI 答案會對應到哪些頁面選項。
 
 執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`，不能保留 `PASTE_EWANT_COURSE_MAP_URL_HERE` 或 `PASTE_FULL_COURSE_NAME_HERE`。
 
 <span style="color:red"><strong>重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。</strong></span>
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
 ```
+
+確認 dry-run 結果合理後，才使用實際輔助點選版：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm
+```
+
+<span style="color:red"><strong>輔助點選只會在你確認後點選選項，不會自動提交答案；最後仍需人工檢查並手動提交。</strong></span>
 
 ## 詳細版使用方法
 
@@ -181,21 +189,29 @@ OPENAI_MODEL=gpt-5.6-terra
 ![管理者專用登入頁，請點擊紅框內的 ewant 按鈕](docs/images/ewant-general-login-v2.svg)
 
 
-## 跑完整流程（含 AI 答案建議）
+## 跑完整流程（含 AI 答案建議與輔助點選檢查）
 
-這是最常用的完整指令，會抓課程內容、影片逐字稿、檢查並按下該週可用的「標記為完成」按鈕、擷取測驗導覽 QA，最後產生答案建議。
+這是最常用的完整指令，會抓課程內容、影片逐字稿、檢查並按下該週可用的「標記為完成」按鈕、擷取測驗導覽 QA、產生答案建議，並用 dry-run 檢查 AI 答案會對應到哪些頁面選項。
 
-### 完整流程：抓資料、轉錄、擷取測驗、AI 解題
+### 完整流程：抓資料、轉錄、擷取測驗、AI 解題、輔助點選檢查
 
-適合從頭取得某週內容，並在最後產生答案建議。
+適合從頭取得某週內容，並在最後產生答案建議與輔助點選檢查紀錄。
 
 執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`，不能保留 `PASTE_EWANT_COURSE_MAP_URL_HERE` 或 `PASTE_FULL_COURSE_NAME_HERE`。
 
 <span style="color:red"><strong>重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。</strong></span>
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
 ```
+
+確認 dry-run 結果合理後，才使用實際輔助點選版：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm
+```
+
+<span style="color:red"><strong>輔助點選只會在你確認後點選選項，不會自動提交答案；最後仍需人工檢查並手動提交。</strong></span>
 
 輸出位置：
 
@@ -223,7 +239,34 @@ content\第一週\某單元\quiz_navigation_qa\某測驗\
 如果已經抓過課程地圖與內容，只想用既有資料重新解題：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --skip-fetch --skip-video-sources --skip-quizzes --skip-transcribe --solve-quizzes --quiz-solver ai --quiz-output-format both
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --skip-fetch --skip-video-sources --skip-quizzes --skip-transcribe --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
+```
+
+## 答案建議輔助點選
+
+這個功能會根據 `quiz_answers.json` 開啟測驗頁，嘗試比對 AI 答案建議與頁面選項。
+
+<span style="color:red"><strong>此功能不會自動提交答案，也不會點擊「提交」、「送出」、「完成作答」、「全部提交並完成」等按鈕。實際提交仍需人工檢查後手動完成。</strong></span>
+
+先 dry-run 檢查會點選哪些選項：
+
+```powershell
+.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --dry-run
+```
+
+確認 dry-run 結果合理後，啟用輔助點選：
+
+```powershell
+.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --no-dry-run --require-confirm
+```
+
+非 dry-run 時，每題點選前都會顯示 AI 建議答案、信心分數與理由，並要求輸入 `y` 才會點選。匹配不唯一或信心不足時會標記為 `needs_manual_review`。
+
+輔助點選紀錄會輸出在：
+
+```text
+content\第一週\apply_quiz_answers_log.md
+content\第一週\apply_quiz_answers_log.json
 ```
 
 如果只想建立課程內容，不解題：
