@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import csv
 import json
 import math
+import mimetypes
 import os
 import shutil
 import subprocess
@@ -60,6 +62,7 @@ class Question:
     text: str
     options: list[str] = field(default_factory=list)
     qtype: str = "auto"
+    image_paths: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -213,6 +216,8 @@ def organize_quiz_navigation_outputs(week_dir: Path, content_root: Path, week_ke
         section_dir = content_root / safe_slug(section)
         qa_dir = section_dir / "quiz_navigation_qa" / f"{idx:02d}-{safe_slug(title)}"
         qa_dir.mkdir(parents=True, exist_ok=True)
+        item = dict(item)
+        copy_quiz_image_assets(item, qa_dir)
         (qa_dir / "quiz_navigation_qa.json").write_text(
             json.dumps(item, ensure_ascii=False, indent=2),
             encoding="utf-8",
@@ -221,6 +226,27 @@ def organize_quiz_navigation_outputs(week_dir: Path, content_root: Path, week_ke
         rel = qa_dir.relative_to(content_root).as_posix()
         qa_index_lines.append(f"- [{section} / {title}]({rel}/quiz_navigation_qa.md)")
     (content_root / "quiz_navigation_qa_index.md").write_text("\n".join(qa_index_lines), encoding="utf-8")
+
+
+def copy_quiz_image_assets(item: dict, qa_dir: Path) -> None:
+    assets = item.get("image_assets") or []
+    if not isinstance(assets, list):
+        return
+    images_dir = qa_dir / "images"
+    copied_assets: list[dict] = []
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        copied = dict(asset)
+        source_path = Path(str(asset.get("path") or ""))
+        if source_path.exists() and source_path.is_file():
+            images_dir.mkdir(parents=True, exist_ok=True)
+            target = images_dir / source_path.name
+            shutil.copy2(source_path, target)
+            copied["path"] = str(target)
+            copied["relative_path"] = target.relative_to(qa_dir).as_posix()
+        copied_assets.append(copied)
+    item["image_assets"] = copied_assets
 
 
 def write_quiz_overview_md(path: Path, item: dict) -> None:
@@ -262,6 +288,16 @@ def write_quiz_navigation_md(path: Path, item: dict) -> None:
         item.get("after_text", ""),
         "```",
     ]
+    if item.get("image_assets"):
+        lines.extend(["", "## 題目圖片與截圖", ""])
+        for asset in item.get("image_assets") or []:
+            if not isinstance(asset, dict):
+                continue
+            if asset.get("kind") == "question_screenshot":
+                lines.append(f"- 題目截圖：{asset.get('relative_path') or asset.get('path')}")
+            else:
+                detail = asset.get("alt") or asset.get("title") or asset.get("src") or "(未命名圖片)"
+                lines.append(f"- 圖片：{detail} / {asset.get('src', '')}")
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -397,6 +433,7 @@ def load_json_questions(path: Path) -> list[Question]:
                 text=text,
                 options=[normalize_text(str(option)) for option in options if normalize_text(str(option))],
                 qtype=str(item.get("type") or "auto"),
+                image_paths=[str(path) for path in item.get("image_paths") or []],
             )
         )
     return questions
@@ -436,10 +473,54 @@ def load_ewant_quiz_questions(raw: dict[str, Any]) -> list[Question]:
                 continue
             index += 1
         if qtext:
-            questions.append(Question(id=qid, text=normalize_text(qtext), options=[normalize_text(option) for option in options]))
+            image_context, image_paths = quiz_image_context(raw, qid)
+            question_text = normalize_text("\n".join(part for part in [qtext, image_context] if part))
+            questions.append(
+                Question(
+                    id=qid,
+                    text=question_text,
+                    options=[normalize_text(option) for option in options],
+                    image_paths=image_paths,
+                )
+            )
     if not questions:
         raise ValueError("Could not extract questions from ewant quiz JSON after_text/overview_text.")
     return questions
+
+
+def quiz_image_context(raw: dict[str, Any], qid: str) -> tuple[str, list[str]]:
+    assets = raw.get("image_assets") or []
+    if not isinstance(assets, list):
+        return "", []
+    lines: list[str] = []
+    image_paths: list[str] = []
+    question_number = None
+    try:
+        question_number = int(qid)
+    except ValueError:
+        pass
+    expected_filename = f"question_{question_number:02d}.png" if question_number is not None else ""
+
+    for asset in assets:
+        if not isinstance(asset, dict):
+            continue
+        kind = str(asset.get("kind") or "")
+        if kind == "question_screenshot":
+            filename = str(asset.get("filename") or Path(str(asset.get("path") or "")).name)
+            if expected_filename and filename != expected_filename:
+                continue
+            path = asset.get("relative_path") or asset.get("path") or filename
+            lines.append(f"[題目圖片截圖：{path}]")
+            if asset.get("path"):
+                image_paths.append(str(asset["path"]))
+            continue
+        if kind == "inline_image":
+            detail = asset.get("alt") or asset.get("title") or asset.get("src")
+            if detail:
+                lines.append(f"[題目內含圖片：{detail}]")
+    if not lines:
+        return "", image_paths
+    return "圖片資訊：\n" + "\n".join(lines), image_paths
 
 
 def load_csv_questions(path: Path) -> list[Question]:
@@ -683,6 +764,7 @@ def build_ai_payload(model: str, question: Question, evidence: list[Evidence]) -
         "For multiple-choice questions, answer with the exact option label and text, for example 'A. ...'. "
         "If the question asks for an exception, not included, incorrect, or negative choice, choose the option that best matches that wording. "
         "Use transcript evidence first. If evidence is weak but the answer is clear from the options, answer and lower confidence. "
+        "If the question includes images, inspect the attached images and use them together with the question text. "
         "Do not invent citations; cite only provided evidence numbers."
     )
     user_input = {
@@ -697,13 +779,29 @@ def build_ai_payload(model: str, question: Question, evidence: list[Evidence]) -
             "evidence_numbers": "array of evidence numbers used",
         },
     }
+    user_text = json.dumps(user_input, ensure_ascii=False)
+    user_content: str | list[dict[str, Any]] = user_text
+    for image_path in question.image_paths[:4]:
+        data_url = image_to_data_url(Path(image_path))
+        if data_url:
+            if isinstance(user_content, str):
+                user_content = [{"type": "input_text", "text": user_text}]
+            user_content.append({"type": "input_image", "image_url": data_url})
     return {
         "model": model,
         "input": [
             {"role": "system", "content": instructions},
-            {"role": "user", "content": json.dumps(user_input, ensure_ascii=False)},
+            {"role": "user", "content": user_content},
         ],
     }
+
+
+def image_to_data_url(path: Path) -> str | None:
+    if not path.exists() or not path.is_file():
+        return None
+    mime_type = mimetypes.guess_type(path.name)[0] or "image/png"
+    data = base64.b64encode(path.read_bytes()).decode("ascii")
+    return f"data:{mime_type};base64,{data}"
 
 
 def call_openai_responses_api(config: AiSolverConfig, payload: dict[str, Any]) -> dict[str, Any]:
@@ -758,6 +856,7 @@ def answers_to_dict(answers: list[Answer]) -> dict[str, Any]:
             {
                 "id": answer.question.id,
                 "question": answer.question.text,
+                "image_paths": answer.question.image_paths,
                 "answer": answer.answer,
                 "confidence": round(answer.confidence, 3),
                 "rationale": answer.rationale,
@@ -783,6 +882,11 @@ def answers_to_markdown(answers: list[Answer]) -> str:
                 f"**Rationale:** {answer.rationale}",
             ]
         )
+        if answer.question.image_paths:
+            sections.append("")
+            sections.append("**Question images:**")
+            for image_path in answer.question.image_paths:
+                sections.append(f"- {image_path}")
         if answer.evidence:
             sections.append("")
             sections.append("**Evidence:**")

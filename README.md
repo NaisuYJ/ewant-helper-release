@@ -161,6 +161,8 @@ content\第一週\某單元\quiz_navigation_qa\某測驗\
   quiz_answers.json
 ```
 
+如果題目頁含有圖片，工具會把題目區塊截圖保存在同一個測驗資料夾的 `images\` 內，並在 AI 解題時一併提供給支援圖片輸入的模型判讀。
+
 如果已經抓過課程地圖與內容，只想用既有資料重新解題：
 
 ```powershell

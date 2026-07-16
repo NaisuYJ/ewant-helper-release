@@ -64,6 +64,7 @@ class QuizNavigationResult:
     before_title: str
     after_title: str
     after_text: str
+    image_assets: list[dict]
     created_at: str
 
 
@@ -110,6 +111,64 @@ def suspected_question_page(page) -> bool:
     return False
 
 
+def absolute_url(page, value: str) -> str:
+    if not value:
+        return ""
+    try:
+        return page.evaluate("(value) => new URL(value, document.baseURI).href", value)
+    except Exception:
+        return value
+
+
+def capture_question_images(page, asset_dir: Path) -> list[dict]:
+    assets: list[dict] = []
+    try:
+        images = page.locator("main img, #region-main img, .que img, .question img")
+        for index in range(images.count()):
+            image = images.nth(index)
+            try:
+                src = image.get_attribute("src") or ""
+                alt = image.get_attribute("alt") or ""
+                title = image.get_attribute("title") or ""
+                assets.append(
+                    {
+                        "kind": "inline_image",
+                        "src": absolute_url(page, src),
+                        "alt": clean_text(alt),
+                        "title": clean_text(title),
+                    }
+                )
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    try:
+        question_blocks = page.locator(".que, .question, [id^='question-']")
+        count = min(question_blocks.count(), 50)
+        if count:
+            asset_dir.mkdir(parents=True, exist_ok=True)
+        for index in range(count):
+            block = question_blocks.nth(index)
+            try:
+                filename = f"question_{index + 1:02d}.png"
+                path = asset_dir / filename
+                block.screenshot(path=str(path), timeout=10000)
+                assets.append(
+                    {
+                        "kind": "question_screenshot",
+                        "path": str(path),
+                        "filename": filename,
+                    }
+                )
+            except Exception:
+                continue
+    except Exception:
+        pass
+
+    return assets
+
+
 def click_navigation_button(page) -> tuple[bool, str | None]:
     for label in CLICK_LABELS:
         locators = [
@@ -133,7 +192,15 @@ def click_navigation_button(page) -> tuple[bool, str | None]:
     return False, None
 
 
-def inspect_one(page, config: dict, section: str, title: str, url: str, capture_questions: bool) -> QuizNavigationResult:
+def inspect_one(
+    page,
+    config: dict,
+    section: str,
+    title: str,
+    url: str,
+    capture_questions: bool,
+    asset_dir: Path,
+) -> QuizNavigationResult:
     goto_with_wait(page, url)
     if "login" in page.url.lower():
         click_relogin_if_present(page, config)
@@ -150,6 +217,7 @@ def inspect_one(page, config: dict, section: str, title: str, url: str, capture_
     is_question_page = suspected_question_page(page)
     after_html = page.content()
     after_title, after_text = page_title_and_text(after_html)
+    image_assets = capture_question_images(page, asset_dir) if is_question_page and capture_questions else []
 
     if is_question_page and not capture_questions:
         after_text = (
@@ -169,6 +237,7 @@ def inspect_one(page, config: dict, section: str, title: str, url: str, capture_
         before_title=before_title,
         after_title=after_title,
         after_text=after_text,
+        image_assets=image_assets,
         created_at=datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     )
 
@@ -211,6 +280,15 @@ def write_outputs(output_dir: Path, week_keyword: str | None, results: list[Quiz
                 "",
             ]
         )
+        if result.image_assets:
+            lines.extend(["### 題目圖片與截圖", ""])
+            for asset in result.image_assets:
+                if asset.get("kind") == "question_screenshot":
+                    lines.append(f"- 題目截圖：{asset.get('path', '')}")
+                else:
+                    detail = asset.get("alt") or asset.get("title") or asset.get("src") or "(未命名圖片)"
+                    lines.append(f"- 圖片：{detail} / {asset.get('src', '')}")
+            lines.append("")
     md_path.write_text("\n".join(lines), encoding="utf-8")
     write_structured_outputs(structured_root, results)
     print(f"Wrote: {md_path}")
@@ -265,6 +343,14 @@ def write_single_markdown(path: Path, result: QuizNavigationResult) -> None:
         result.after_text[:12000],
         "```",
     ]
+    if result.image_assets:
+        lines.extend(["", "## 題目圖片與截圖", ""])
+        for asset in result.image_assets:
+            if asset.get("kind") == "question_screenshot":
+                lines.append(f"- 題目截圖：{asset.get('path', '')}")
+            else:
+                detail = asset.get("alt") or asset.get("title") or asset.get("src") or "(未命名圖片)"
+                lines.append(f"- 圖片：{detail} / {asset.get('src', '')}")
     path.write_text("\n".join(lines), encoding="utf-8")
 
 
@@ -285,9 +371,11 @@ def inspect_week(course_map: Path, week_keyword: str | None, capture_questions: 
     with sync_playwright() as playwright:
         browser, context = launch_context(playwright, config, use_session=True)
         page = context.new_page()
-        for section, title, url in quizzes:
+        asset_root = course_map.parent / "quiz_navigation_qa_assets" / slugify(week_keyword or "all")
+        for index, (section, title, url) in enumerate(quizzes, start=1):
             print(f"QA navigating quiz: {section} / {title}")
-            results.append(inspect_one(page, config, section, title, url, capture_questions))
+            asset_dir = asset_root / slugify(section or "uncategorized") / f"{index:02d}-{slugify(title)}"
+            results.append(inspect_one(page, config, section, title, url, capture_questions, asset_dir))
             write_outputs(course_map.parent, week_keyword, results)
         save_session(context, config)
         browser.close()
