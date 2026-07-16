@@ -66,6 +66,9 @@ class ApplyResult:
     match_score: float = 0.0
     rationale: str = ""
     note: str = ""
+    final_url: str = ""
+    score: str = ""
+    score_status: str = ""
 
 
 def normalize_text(value: str) -> str:
@@ -269,6 +272,71 @@ def contains_submit_controls(page) -> bool:
     return False
 
 
+def extract_score(page) -> tuple[str, str]:
+    try:
+        score = page.evaluate(
+            """
+            () => {
+              const normalize = (value) => (value || '').replace(/\\s+/g, ' ').trim();
+              const rows = Array.from(document.querySelectorAll('tr'));
+              for (const row of rows) {
+                const header = row.querySelector('th, td');
+                if (!header) continue;
+                const headerText = normalize(header.innerText || header.textContent);
+                if (!/(分數|成績|得分|grade|score)/i.test(headerText)) continue;
+                const cells = Array.from(row.querySelectorAll('td, th')).slice(1);
+                const value = cells.map((cell) => normalize(cell.innerText || cell.textContent)).filter(Boolean).join(' ');
+                if (value) return value;
+              }
+              const bodyText = normalize(document.body ? document.body.innerText : '');
+              const match = bodyText.match(/(?:分數|成績|得分|Grade|Score)\\s*[:：]?\\s*([^\\n]+?)(?:\\s{2,}|$)/i);
+              return match ? match[1].trim() : '';
+            }
+            """
+        )
+    except Exception as exc:
+        return "", f"score_read_failed: {exc}"
+    if score:
+        return str(score), "score_found"
+    return "", "score_not_found"
+
+
+def wait_for_manual_submit_and_score(page, quiz_dir: Path, args) -> ApplyResult | None:
+    if args.dry_run or not args.pause_after_each_quiz:
+        return None
+
+    print("")
+    print("已自動填寫本測驗答案。若要繳交，請在瀏覽器中手動按下一步、完成作答，並確認完成作答。")
+    print("提交完成並看到成績頁後，回到 PowerShell 按 Enter。")
+    input("看到成績頁後按 Enter，程式將讀取目前頁面的分數並繼續下一個測驗...")
+    try:
+        page.wait_for_load_state("networkidle", timeout=10000)
+    except PlaywrightTimeoutError:
+        pass
+
+    score = ""
+    score_status = "score_read_skipped"
+    if args.read_score_after_submit:
+        score, score_status = extract_score(page)
+        if score_status == "score_found":
+            print(f"本測驗分數：{score}")
+        else:
+            print("無法自動讀取本測驗分數，請人工查看目前瀏覽器頁面。")
+
+    return ApplyResult(
+        quiz_dir=str(quiz_dir),
+        question_id="__quiz_submission__",
+        answer="",
+        confidence=0.0,
+        status="manual_submit_checked",
+        dry_run=args.dry_run,
+        note="User was prompted to manually submit the quiz before continuing.",
+        final_url=page.url,
+        score=score,
+        score_status=score_status,
+    )
+
+
 def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
     answers_path = quiz_dir / "quiz_answers.json"
     suggestions = load_answer_suggestions(answers_path)
@@ -348,6 +416,9 @@ def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
                 note=note,
             )
         )
+    submission_result = wait_for_manual_submit_and_score(page, quiz_dir, args)
+    if submission_result is not None:
+        results.append(submission_result)
     return results
 
 
@@ -382,6 +453,9 @@ def write_logs(content_root: Path, results: list[ApplyResult]) -> None:
                 f"- Confidence: {result.confidence:.2f}",
                 f"- Matched option: {result.matched_option_text or '(none)'}",
                 f"- Match score: {result.match_score:.2f}",
+                f"- Final URL: {result.final_url or '(none)'}",
+                f"- Score status: {result.score_status or '(none)'}",
+                f"- Score: {result.score or '(none)'}",
                 f"- Note: {result.note or '(none)'}",
                 "",
             ]
@@ -398,6 +472,8 @@ def main() -> int:
     parser.add_argument("--week-dir", type=Path, help="Existing week output folder. Defaults to latest.")
     parser.add_argument("--dry-run", action=argparse.BooleanOptionalAction, default=True, help="Show intended clicks without clicking. Default: true.")
     parser.add_argument("--require-confirm", action=argparse.BooleanOptionalAction, default=True, help="Ask before each real click. Default: true.")
+    parser.add_argument("--pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Pause after each quiz so the user can manually submit. Default: true.")
+    parser.add_argument("--read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Read score from the current page after user submits and presses Enter. Default: true.")
     parser.add_argument("--min-confidence", type=float, default=0.6, help="Minimum AI confidence required before matching.")
     parser.add_argument("--match-threshold", type=float, default=0.62, help="Minimum text match score required before clicking.")
     args = parser.parse_args()

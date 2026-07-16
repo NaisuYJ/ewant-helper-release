@@ -62,13 +62,21 @@ notepad .env
 .\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
 ```
 
-確認 dry-run 結果合理後，才使用實際輔助點選版：
+確認 dry-run 結果合理後，才使用實際輔助點選版。每個測驗填完後會暫停，請在瀏覽器中手動按「下一步」、手動完成作答並看到分數頁，再回到 PowerShell 按 Enter：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
 ```
 
-<span style="color:red"><strong>輔助點選只會在你確認後點選選項，不會自動提交答案；最後仍需人工檢查並手動提交。</strong></span>
+如果已確認 dry-run 結果穩定，且不想每題都輸入 `y`，可以使用不逐題確認版：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+```
+
+<span style="color:red"><strong>不逐題確認版會直接點選匹配成功的選項；仍不會自動按「下一步」或「完成作答」。每個測驗都需要你手動提交，看到分數頁後回到 PowerShell 按 Enter，程式才會讀取分數並繼續下一個測驗。</strong></span>
+
+<span style="color:red"><strong>逐題確認版只會在你確認後點選選項；程式不會自動提交答案。每個測驗手動提交後，程式會讀取分數並寫入 log。</strong></span>
 
 ## 詳細版使用方法
 
@@ -205,13 +213,21 @@ OPENAI_MODEL=gpt-5.6-terra
 .\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --apply-dry-run --apply-require-confirm
 ```
 
-確認 dry-run 結果合理後，才使用實際輔助點選版：
+確認 dry-run 結果合理後，才使用實際輔助點選版。每個測驗填完後會暫停，請在瀏覽器中手動按「下一步」、手動完成作答並看到分數頁，再回到 PowerShell 按 Enter：
 
 ```powershell
-.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
 ```
 
-<span style="color:red"><strong>輔助點選只會在你確認後點選選項，不會自動提交答案；最後仍需人工檢查並手動提交。</strong></span>
+如果已確認 dry-run 結果穩定，且不想每題都輸入 `y`，可以使用不逐題確認版：
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both --apply-quiz-answers --no-apply-dry-run --no-apply-require-confirm --apply-pause-after-each-quiz --apply-read-score-after-submit
+```
+
+<span style="color:red"><strong>不逐題確認版會直接點選匹配成功的選項；仍不會自動按「下一步」或「完成作答」。每個測驗都需要你手動提交，看到分數頁後回到 PowerShell 按 Enter，程式才會讀取分數並繼續下一個測驗。</strong></span>
+
+<span style="color:red"><strong>逐題確認版只會在你確認後點選選項；程式不會自動提交答案。每個測驗手動提交後，程式會讀取分數並寫入 log。</strong></span>
 
 輸出位置：
 
@@ -257,10 +273,19 @@ content\第一週\某單元\quiz_navigation_qa\某測驗\
 確認 dry-run 結果合理後，啟用輔助點選：
 
 ```powershell
-.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --no-dry-run --require-confirm
+.\.venv\Scripts\python.exe apply_quiz_answers.py --week-keyword "第一週" --no-dry-run --require-confirm --pause-after-each-quiz --read-score-after-submit
 ```
 
 非 dry-run 時，每題點選前都會顯示 AI 建議答案、信心分數與理由，並要求輸入 `y` 才會點選。匹配不唯一或信心不足時會標記為 `needs_manual_review`。
+
+每個測驗填完後，PowerShell 會提示你：
+
+```text
+已自動填寫本測驗答案。若要繳交，請在瀏覽器中手動按下一步、完成作答，並確認完成作答。
+提交完成並看到成績頁後，回到 PowerShell 按 Enter。
+```
+
+你手動提交並按 Enter 後，程式會讀取目前頁面的分數，寫入 log，然後才繼續下一個測驗。
 
 輔助點選紀錄會輸出在：
 
@@ -318,6 +343,11 @@ Get-ChildItem data\courses -Recurse -Filter quiz_answers.md
 - `--quiz-ai-model`：覆蓋 `.env` 裡的 `OPENAI_MODEL`。
 - `--quiz-evidence-count`：每題提供給解題器的逐字稿證據數量，預設 `5`。
 - `--quiz-output-format markdown|json|both`：答案輸出格式，預設 `both`。
+- `--apply-quiz-answers`：啟用答案建議輔助點選。
+- `--apply-dry-run` / `--no-apply-dry-run`：是否只模擬點選；預設 `--apply-dry-run`。
+- `--apply-require-confirm` / `--no-apply-require-confirm`：實際點選時是否逐題確認；預設 `--apply-require-confirm`。
+- `--apply-pause-after-each-quiz` / `--no-apply-pause-after-each-quiz`：每個測驗填完後是否暫停等待使用者手動提交；預設啟用。
+- `--apply-read-score-after-submit` / `--no-apply-read-score-after-submit`：使用者手動提交並按 Enter 後是否讀取分數；預設啟用。
 
 ## 單獨操作指令
 

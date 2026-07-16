@@ -1024,6 +1024,8 @@ def main() -> int:
     parser.add_argument("--apply-quiz-answers", action="store_true", help="Open quiz pages and assist selecting generated answer suggestions without submitting.")
     parser.add_argument("--apply-dry-run", action=argparse.BooleanOptionalAction, default=True, help="Only show intended answer clicks. Default: true.")
     parser.add_argument("--apply-require-confirm", action=argparse.BooleanOptionalAction, default=True, help="Ask before each real assisted click. Default: true.")
+    parser.add_argument("--apply-pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Pause after each quiz so the user can manually submit. Default: true.")
+    parser.add_argument("--apply-read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Read score after user manually submits and presses Enter. Default: true.")
     args = parser.parse_args()
 
     config = load_config()
@@ -1132,6 +1134,8 @@ def main() -> int:
         ]
         command.append("--dry-run" if args.apply_dry_run else "--no-dry-run")
         command.append("--require-confirm" if args.apply_require_confirm else "--no-require-confirm")
+        command.append("--pause-after-each-quiz" if args.apply_pause_after_each_quiz else "--no-pause-after-each-quiz")
+        command.append("--read-score-after-submit" if args.apply_read_score_after_submit else "--no-read-score-after-submit")
         run_step(command)
     print(f"Organized content written to: {content_root}")
     print(f"Index: {content_root / 'index.md'}")
