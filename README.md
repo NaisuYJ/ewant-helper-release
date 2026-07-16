@@ -9,6 +9,59 @@
 - 不覆蓋 `quiz_navigation_qa.json`。
 - AI 產生內容一律視為「答案建議」，仍需人工確認。
 
+## 懶人包啟用方法
+
+### 第一次使用
+
+```powershell
+cd <下載後的 ewant-helper-release 資料夾>
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m playwright install chromium
+.\.venv\Scripts\python.exe build_week_content.py --help
+```
+
+### 設定 OpenAI API Key
+
+需要轉錄音訊或使用 AI 解題時，請建立 `.env`：
+
+```powershell
+Copy-Item .env.example .env
+notepad .env
+```
+
+### 設定 config.json
+
+請先編輯 `config.json`，填入真實的 `course_url` 和 `course_name`。
+
+### 第一次登入 ewant
+
+第一次使用需要讓 Playwright 儲存登入狀態：
+
+```powershell
+.\.venv\Scripts\python.exe run_weekly.py --login
+```
+
+流程：
+
+1. 瀏覽器會自動開啟 ewant。
+2. 如果網頁打開後出現「管理者專用」登入畫面，請先按下紅色方框標示的 ewant 按鈕，跳轉到一般登入畫面。
+3. 請手動登入，必要時完成驗證。
+4. **登入完成後，請回到 PowerShell 按 Enter。**
+5. 登入狀態會儲存在 `data/session/storage_state.json`。
+
+### 跑完整流程（含 AI 答案建議）
+
+完整流程會抓資料、轉錄、擷取測驗、AI 解題，適合從頭取得某週內容，並在最後產生答案建議。
+
+執行前請先確認 `config.json` 已經填入真實的 `course_url` 和 `course_name`，不能保留 `PASTE_EWANT_COURSE_MAP_URL_HERE` 或 `PASTE_FULL_COURSE_NAME_HERE`。
+
+**重要：執行此命令後將自動化執行，途中會自動開啟視窗且擷取內容，不須手動操作干擾。**
+
+```powershell
+.\.venv\Scripts\python.exe build_week_content.py --week-keyword "第一週" --allow-audio-download --engine openai --model gpt-4o-mini-transcribe --language zh --chunk-seconds 300 --run-quiz-navigation-qa --capture-question-pages --solve-quizzes --quiz-solver ai --quiz-output-format both
+```
+
 ## 第一次啟動（PowerShell）
 
 第一次使用時，請先建立虛擬環境 `.venv`。
