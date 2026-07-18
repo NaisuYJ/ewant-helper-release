@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import re
 import sys
@@ -8,7 +9,8 @@ from dataclasses import asdict, dataclass
 from datetime import datetime
 from pathlib import Path
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+from playwright.async_api import async_playwright
+from playwright.sync_api import sync_playwright
 
 from run_weekly import (
     ROOT,
@@ -42,6 +44,7 @@ class VideoPageSource:
     title: str
     page_url: str
     final_url: str
+    scan_mode: str
     dom_candidates: list[dict[str, str]]
     network_candidates: list[str]
     html_candidates: list[str]
@@ -121,7 +124,15 @@ def extract_youtube_ids(values: list[str]) -> list[str]:
     return unique(ids)
 
 
-def inspect_one_video(page, config: dict, section: str, title: str, url: str, wait_ms: int) -> VideoPageSource:
+def inspect_one_video(
+    page,
+    config: dict,
+    section: str,
+    title: str,
+    url: str,
+    wait_ms: int,
+    fast_scan: bool,
+) -> VideoPageSource:
     network_hits: list[str] = []
 
     def record_request(request):
@@ -135,8 +146,9 @@ def inspect_one_video(page, config: dict, section: str, title: str, url: str, wa
         if MEDIA_PATTERN.search(response_url) or "video" in content_type or "mpegurl" in content_type:
             network_hits.append(response_url)
 
-    page.on("request", record_request)
-    page.on("response", record_response)
+    if not fast_scan:
+        page.on("request", record_request)
+        page.on("response", record_response)
 
     page.goto(url, wait_until="domcontentloaded", timeout=60000)
     if "login" in page.url.lower():
@@ -185,14 +197,16 @@ def inspect_one_video(page, config: dict, section: str, title: str, url: str, wa
     all_values = [item["value"] for item in dom_candidates] + network_hits + html_candidates
     youtube_ids = extract_youtube_ids(all_values)
 
-    page.remove_listener("request", record_request)
-    page.remove_listener("response", record_response)
+    if not fast_scan:
+        page.remove_listener("request", record_request)
+        page.remove_listener("response", record_response)
 
     return VideoPageSource(
         section=section,
         title=title,
         page_url=url,
         final_url=page.url,
+        scan_mode="fast_dom_html" if fast_scan else "full_dom_html_network",
         dom_candidates=dom_candidates,
         network_candidates=unique(network_hits),
         html_candidates=html_candidates,
@@ -255,7 +269,118 @@ def write_outputs(output_dir: Path, course_map: Path, week_keyword: str | None, 
     print(f"Wrote: {json_path}")
 
 
-def inspect_week(course_map: Path, week_keyword: str | None, wait_ms: int) -> int:
+def can_reuse_video_sources(output_dir: Path, video_links: list[tuple[str, str, str]]) -> bool:
+    json_path = output_dir / "video_sources.json"
+    if not json_path.exists():
+        return False
+    try:
+        raw = json.loads(json_path.read_text(encoding="utf-8-sig"))
+    except Exception:
+        return False
+    if not isinstance(raw, list):
+        return False
+    saved_urls = {str(item.get("page_url") or "") for item in raw if isinstance(item, dict)}
+    expected_urls = {url for _section, _title, url in video_links}
+    if not expected_urls.issubset(saved_urls):
+        return False
+    youtube_count = sum(1 for item in raw if isinstance(item, dict) and item.get("youtube_ids"))
+    return youtube_count >= len(expected_urls)
+
+
+async def inspect_one_video_async(
+    context,
+    config: dict,
+    section: str,
+    title: str,
+    url: str,
+    wait_ms: int,
+    fast_scan: bool,
+) -> VideoPageSource:
+    page = await context.new_page()
+    network_hits: list[str] = []
+
+    def record_request(request):
+        request_url = request.url
+        if MEDIA_PATTERN.search(request_url):
+            network_hits.append(request_url)
+
+    def record_response(response):
+        response_url = response.url
+        content_type = response.headers.get("content-type", "")
+        if MEDIA_PATTERN.search(response_url) or "video" in content_type or "mpegurl" in content_type:
+            network_hits.append(response_url)
+
+    if not fast_scan:
+        page.on("request", record_request)
+        page.on("response", record_response)
+
+    try:
+        await page.goto(url, wait_until="domcontentloaded", timeout=60000)
+        if "login" in page.url.lower():
+            raise RuntimeError("Login is required. Run login again before inspecting video sources.")
+        await page.wait_for_timeout(wait_ms)
+        dom_candidates = await page.evaluate(
+            """
+            () => {
+              const out = [];
+              const push = (type, label, value) => {
+                if (value) out.push({ type, label: label || '', value });
+              };
+              document.querySelectorAll('video').forEach((el) => {
+                push('video', el.getAttribute('id') || el.className || '', el.currentSrc || el.src);
+                el.querySelectorAll('source').forEach((source) => {
+                  push('source', source.getAttribute('type') || '', source.src || source.getAttribute('src'));
+                });
+              });
+              document.querySelectorAll('source').forEach((el) => {
+                push('source', el.getAttribute('type') || '', el.src || el.getAttribute('src'));
+              });
+              document.querySelectorAll('iframe').forEach((el) => {
+                push('iframe', el.getAttribute('title') || el.getAttribute('name') || '', el.src || el.getAttribute('src'));
+              });
+              document.querySelectorAll('embed').forEach((el) => {
+                push('embed', el.getAttribute('type') || '', el.src || el.getAttribute('src'));
+              });
+              return out;
+            }
+            """
+        )
+        content = await page.content()
+        final_url = page.url
+    finally:
+        await page.close()
+
+    html_candidates = unique(
+        re.findall(
+            r"https?://[^\"'<>\\\s]+(?:mp4|m3u8|mpd|playlist|manifest|stream|youtube\.com/embed|youtu\.be)[^\"'<>\\\s]*",
+            content,
+            flags=re.IGNORECASE,
+        )
+    )
+    all_values = [item["value"] for item in dom_candidates] + network_hits + html_candidates
+    youtube_ids = extract_youtube_ids(all_values)
+
+    return VideoPageSource(
+        section=section,
+        title=title,
+        page_url=url,
+        final_url=final_url,
+        scan_mode="fast_dom_html" if fast_scan else "full_dom_html_network",
+        dom_candidates=dom_candidates,
+        network_candidates=unique(network_hits),
+        html_candidates=html_candidates,
+        youtube_ids=youtube_ids,
+    )
+
+
+async def inspect_week_async(
+    course_map: Path,
+    week_keyword: str | None,
+    wait_ms: int,
+    fast_scan: bool,
+    workers: int,
+    reuse_video_sources: bool,
+) -> int:
     config = load_config()
     storage = session_path(config)
     if not storage.exists():
@@ -267,27 +392,76 @@ def inspect_week(course_map: Path, week_keyword: str | None, wait_ms: int) -> in
         print(f"No video links found in {course_map} for week filter: {week_keyword or '全部'}")
         return 1
 
-    print(f"Found {len(video_links)} video links.")
-    results: list[VideoPageSource] = []
-    with sync_playwright() as playwright:
-        browser, context = launch_context(playwright, config, use_session=True)
-        page = context.new_page()
-        for section, title, url in video_links:
-            print(f"Inspecting: {section} / {title}")
-            results.append(inspect_one_video(page, config, section, title, url, wait_ms))
-            write_outputs(course_map.parent, course_map, week_keyword, results)
-        save_session(context, config)
-        browser.close()
+    if reuse_video_sources and can_reuse_video_sources(course_map.parent, video_links):
+        print(f"Reusing existing video sources: {course_map.parent / 'video_sources.json'}")
+        print("Use --no-reuse-video-sources to force a fresh scan.")
+        return 0
 
-    write_outputs(course_map.parent, course_map, week_keyword, results)
+    print(f"Found {len(video_links)} video links.")
+    print(f"Video source scan mode: {'fast DOM/HTML only' if fast_scan else 'full DOM/HTML/network'}")
+    print(f"Video source workers: {workers}")
+    results_by_index: dict[int, VideoPageSource] = {}
+    worker_count = max(1, min(workers, len(video_links)))
+
+    async with async_playwright() as playwright:
+        browser = await playwright.chromium.launch(headless=bool(config.get("headless", False)))
+        context_kwargs = {"viewport": {"width": 1366, "height": 900}}
+        if storage.exists():
+            context_kwargs["storage_state"] = str(storage)
+        context = await browser.new_context(**context_kwargs)
+        semaphore = asyncio.Semaphore(worker_count)
+
+        async def run_one(index: int, item: tuple[str, str, str]) -> tuple[int, VideoPageSource]:
+            section, title, url = item
+            async with semaphore:
+                print(f"Inspecting: {section} / {title}")
+                result = await inspect_one_video_async(context, config, section, title, url, wait_ms, fast_scan)
+                return index, result
+
+        tasks = [asyncio.create_task(run_one(index, item)) for index, item in enumerate(video_links)]
+        try:
+            for task in asyncio.as_completed(tasks):
+                index, result = await task
+                results_by_index[index] = result
+                ordered_results = [results_by_index[item_index] for item_index in sorted(results_by_index)]
+                write_outputs(course_map.parent, course_map, week_keyword, ordered_results)
+            await context.storage_state(path=str(storage))
+        finally:
+            await browser.close()
+
+    ordered_results = [results_by_index[item_index] for item_index in sorted(results_by_index)]
+    write_outputs(course_map.parent, course_map, week_keyword, ordered_results)
     return 0
+
+
+def inspect_week(
+    course_map: Path,
+    week_keyword: str | None,
+    wait_ms: int,
+    fast_scan: bool,
+    workers: int,
+    reuse_video_sources: bool,
+) -> int:
+    return asyncio.run(inspect_week_async(course_map, week_keyword, wait_ms, fast_scan, workers, reuse_video_sources))
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="Inspect all ewant video pages listed in course_map.md.")
     parser.add_argument("--course-map", type=Path, help="Path to course_map.md. Defaults to latest output.")
     parser.add_argument("--week-keyword", help="Only inspect sections containing this text, e.g. 第一週.")
-    parser.add_argument("--wait-ms", type=int, default=2500, help="Milliseconds to wait after each video page loads.")
+    parser.add_argument("--wait-ms", type=int, default=500, help="Milliseconds to wait after each video page loads.")
+    parser.add_argument("--video-source-workers", type=int, default=3, help="Number of video pages to inspect concurrently. Use 1 to disable parallel scanning.")
+    parser.add_argument(
+        "--reuse-video-sources",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Reuse existing video_sources.json when it already covers the selected week. Default: true.",
+    )
+    parser.add_argument(
+        "--fast-scan",
+        action="store_true",
+        help="Only scan DOM/HTML for embedded video sources. Faster for YouTube iframe courses, but does not inspect network requests.",
+    )
     args = parser.parse_args()
 
     config = load_config()
@@ -301,9 +475,16 @@ def main() -> int:
         print("  .\\.venv\\Scripts\\python.exe run_weekly.py --weekly")
         print("")
         print("Then run this command again:")
-        print("  .\\.venv\\Scripts\\python.exe inspect_week_videos.py --week-keyword \"第一週\" --wait-ms 1200")
+        print("  .\\.venv\\Scripts\\python.exe inspect_week_videos.py --week-keyword \"第一週\" --fast-scan --wait-ms 500")
         return 1
-    return inspect_week(course_map, args.week_keyword, args.wait_ms)
+    return inspect_week(
+        course_map,
+        args.week_keyword,
+        args.wait_ms,
+        args.fast_scan,
+        args.video_source_workers,
+        args.reuse_video_sources,
+    )
 
 
 if __name__ == "__main__":

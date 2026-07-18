@@ -54,6 +54,13 @@ class PageOption:
 
 
 @dataclass(frozen=True)
+class QuestionInputProfile:
+    question_index: int
+    choice_count: int
+    open_input_count: int
+
+
+@dataclass(frozen=True)
 class ApplyResult:
     quiz_dir: str
     question_id: str
@@ -79,8 +86,26 @@ def normalize_text(value: str) -> str:
 
 
 def option_label(value: str) -> str:
-    match = re.match(r"^\s*([a-eA-E])[\.\)、):：\s]+", str(value or ""))
+    text = str(value or "").strip()
+    if re.fullmatch(r"[a-eA-E]", text):
+        return text.upper()
+    match = re.match(r"^\s*([a-eA-E])[\.\)、):：\s]+", text)
+    if not match:
+        match = re.search(r"(?:答案|選項)\s*[:：]?\s*([a-eA-E])(?:\b|[\.\)、):：\s])", text)
     return match.group(1).upper() if match else ""
+
+
+def answer_for_matching(value: str) -> str:
+    text = str(value or "").strip()
+    compact = re.sub(r"[\s,，、.。．;；]+", "", text)
+    if re.fullmatch(r"[a-eA-E]+", compact):
+        return compact.upper()
+    return text
+
+
+def compact_text(value: str) -> str:
+    text = normalize_text(value)
+    return re.sub(r"[\s,，、.。．;；:：!！?？()（）\[\]【】「」『』\"'“”‘’]+", "", text)
 
 
 def similarity(left: str, right: str) -> float:
@@ -88,13 +113,27 @@ def similarity(left: str, right: str) -> float:
     right_norm = normalize_text(right)
     if not left_norm or not right_norm:
         return 0.0
+    scores: list[float] = []
     if left_norm == right_norm:
         return 1.0
     if left_norm in right_norm or right_norm in left_norm:
         shorter = min(len(left_norm), len(right_norm))
         longer = max(len(left_norm), len(right_norm))
-        return max(0.86, shorter / longer)
-    return SequenceMatcher(None, left_norm, right_norm).ratio()
+        scores.append(max(0.86, shorter / longer))
+    scores.append(SequenceMatcher(None, left_norm, right_norm).ratio())
+
+    left_compact = compact_text(left)
+    right_compact = compact_text(right)
+    if left_compact and right_compact:
+        if left_compact == right_compact:
+            return 1.0
+        if left_compact in right_compact or right_compact in left_compact:
+            shorter = min(len(left_compact), len(right_compact))
+            longer = max(len(left_compact), len(right_compact))
+            scores.append(max(0.9, shorter / longer))
+        scores.append(SequenceMatcher(None, left_compact, right_compact).ratio())
+
+    return max(scores)
 
 
 def latest_content_root(config: dict, week_keyword: str, week_dir: Path | None) -> Path:
@@ -105,30 +144,96 @@ def latest_content_root(config: dict, week_keyword: str, week_dir: Path | None) 
     return content_root
 
 
-def find_answer_files(content_root: Path) -> list[Path]:
-    return sorted(content_root.rglob("quiz_answers.json"), key=lambda path: str(path).lower())
+def _norm(value: str) -> str:
+    return re.sub(r"\s+", " ", str(value or "").strip().lower())
+
+
+def load_answer_only_meta(path: Path) -> dict[str, str]:
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return {}
+    if not isinstance(raw, dict) or raw.get("kind") != "quiz_answer_only":
+        return {}
+    return {
+        "provider": str(raw.get("provider") or ""),
+        "provider_slug": str(raw.get("provider_slug") or ""),
+        "model": str(raw.get("model") or ""),
+        "created_at": str(raw.get("created_at") or ""),
+    }
+
+
+def select_answer_only_file(files: list[Path], provider: str, model: str) -> Path | None:
+    provider_norm = _norm(provider)
+    model_norm = _norm(model)
+    candidates: list[Path] = []
+    for path in files:
+        meta = load_answer_only_meta(path)
+        if not meta:
+            continue
+        provider_matches = not provider_norm or provider_norm in {
+            _norm(meta.get("provider", "")),
+            _norm(meta.get("provider_slug", "")),
+        }
+        model_matches = not model_norm or model_norm == _norm(meta.get("model", ""))
+        if provider_matches and model_matches:
+            candidates.append(path)
+    if not candidates:
+        return None
+    return sorted(candidates, key=lambda path: (path.stat().st_mtime, path.name), reverse=True)[0]
+
+
+def find_answer_files(content_root: Path, args) -> list[Path]:
+    if args.answer_source == "quiz_answers":
+        return sorted(content_root.rglob("quiz_answers.json"), key=lambda path: str(path).lower())
+
+    by_quiz: dict[Path, list[Path]] = {}
+    for path in sorted(content_root.rglob("quiz_answers_only_*.json"), key=lambda path: str(path).lower()):
+        by_quiz.setdefault(path.parent, []).append(path)
+
+    selected: list[Path] = []
+    for quiz_dir, files in by_quiz.items():
+        if args.answer_source == "answer_only_latest":
+            selected.append(sorted(files, key=lambda path: (path.stat().st_mtime, path.name), reverse=True)[0])
+            continue
+        chosen = select_answer_only_file(files, args.answer_provider or "", args.answer_model or "")
+        if chosen is not None:
+            selected.append(chosen)
+        else:
+            print(f"No matching answer-only file in {quiz_dir} for provider={args.answer_provider!r}, model={args.answer_model!r}")
+    return sorted(selected, key=lambda path: str(path.parent).lower())
 
 
 def load_answer_suggestions(path: Path) -> list[AnswerSuggestion]:
     raw = json.loads(path.read_text(encoding="utf-8"))
     answers = raw.get("answers") if isinstance(raw, dict) else None
     if not isinstance(answers, list):
-        raise ValueError(f"Invalid quiz_answers.json: {path}")
+        raise ValueError(f"Invalid quiz answer file: {path}")
+    is_answer_only = raw.get("kind") == "quiz_answer_only"
+    provider = str(raw.get("provider") or "")
+    model = str(raw.get("model") or "")
     results: list[AnswerSuggestion] = []
     for index, item in enumerate(answers, start=1):
         if not isinstance(item, dict):
             continue
-        try:
-            confidence = float(item.get("confidence", 0.0))
-        except (TypeError, ValueError):
-            confidence = 0.0
+        if is_answer_only:
+            confidence = 1.0
+            rationale = f"Selected from answer-only file generated by {provider} {model}.".strip()
+            question = ""
+        else:
+            try:
+                confidence = float(item.get("confidence", 0.0))
+            except (TypeError, ValueError):
+                confidence = 0.0
+            rationale = str(item.get("rationale") or "")
+            question = str(item.get("question") or "")
         results.append(
             AnswerSuggestion(
-                id=str(item.get("id") or index),
-                question=str(item.get("question") or ""),
+                id=str(item.get("id") or item.get("question_id") or item.get("question_number") or index),
+                question=question,
                 answer=str(item.get("answer") or ""),
                 confidence=max(0.0, min(1.0, confidence)),
-                rationale=str(item.get("rationale") or ""),
+                rationale=rationale,
             )
         )
     return results
@@ -190,13 +295,70 @@ def extract_page_options(page) -> list[PageOption]:
     return options
 
 
+def extract_question_input_profiles(page) -> dict[int, QuestionInputProfile]:
+    payload = page.evaluate(
+        """
+        () => {
+          const roots = Array.from(document.querySelectorAll('.que, .question, [id^="question-"]'));
+          const questionRoots = roots.length ? roots : [document.querySelector('main') || document.body];
+          const openSelector = [
+            'textarea',
+            'input[type="text"]',
+            'input[type="number"]',
+            'input[type="email"]',
+            'input[type="url"]',
+            'input[type="search"]',
+            'input:not([type])',
+            '[contenteditable="true"]'
+          ].join(',');
+          return questionRoots.map((root, questionIndex) => {
+            const choiceInputs = Array.from(root.querySelectorAll('input[type="radio"], input[type="checkbox"]'));
+            const openInputs = Array.from(root.querySelectorAll(openSelector)).filter((input) => {
+              const type = (input.getAttribute('type') || '').toLowerCase();
+              return !['hidden', 'submit', 'button', 'reset'].includes(type);
+            });
+            return {
+              question_index: questionIndex + 1,
+              choice_count: choiceInputs.length,
+              open_input_count: openInputs.length,
+            };
+          });
+        }
+        """
+    )
+    profiles: dict[int, QuestionInputProfile] = {}
+    for item in payload or []:
+        if not isinstance(item, dict):
+            continue
+        question_index = int(item.get("question_index") or 0)
+        if not question_index:
+            continue
+        profiles[question_index] = QuestionInputProfile(
+            question_index=question_index,
+            choice_count=int(item.get("choice_count") or 0),
+            open_input_count=int(item.get("open_input_count") or 0),
+        )
+    return profiles
+
+
 def options_for_question(options: list[PageOption], question_id: str) -> list[PageOption]:
     try:
         question_index = int(question_id)
     except ValueError:
         return options
     scoped = [option for option in options if option.question_index == question_index]
-    return scoped or options
+    return scoped
+
+
+def is_open_ended_question(question_id: str, profiles: dict[int, QuestionInputProfile]) -> bool:
+    try:
+        question_index = int(question_id)
+    except ValueError:
+        return False
+    profile = profiles.get(question_index)
+    if profile is None:
+        return False
+    return profile.open_input_count > 0 and profile.choice_count == 0
 
 
 def choose_unique_match(
@@ -208,11 +370,12 @@ def choose_unique_match(
     if suggestion.confidence < min_confidence:
         return None, f"confidence {suggestion.confidence:.2f} is below threshold {min_confidence:.2f}"
 
-    label = option_label(suggestion.answer)
+    normalized_answer = answer_for_matching(suggestion.answer)
+    label = option_label(normalized_answer)
     candidates = options_for_question(options, suggestion.id)
     scored: list[PageOption] = []
     for option in candidates:
-        score = similarity(suggestion.answer, option.text)
+        score = similarity(normalized_answer, option.text)
         if label:
             page_label = option_label(option.text)
             if page_label and page_label == label:
@@ -232,6 +395,19 @@ def choose_unique_match(
     scored.sort(key=lambda item: item.score, reverse=True)
     if not scored:
         return None, "no selectable options found on page"
+
+    if label:
+        label_index = ord(label) - ord("A") + 1
+        labeled_matches = [
+            item
+            for item in scored
+            if option_label(item.text) == label or item.option_index == label_index
+        ]
+        if labeled_matches:
+            labeled_best = sorted(labeled_matches, key=lambda item: item.score, reverse=True)[0]
+            if labeled_best.score >= match_threshold:
+                return labeled_best, ""
+
     best = scored[0]
     second_score = scored[1].score if len(scored) > 1 else 0.0
     if best.score < match_threshold:
@@ -247,7 +423,42 @@ def click_option(page, option: PageOption) -> None:
     locator = page.locator(f"input[id={json.dumps(option.input_id)}]")
     if locator.count() == 0:
         raise RuntimeError(f"Matched input not found on page: {option.input_id}")
-    locator.first.click(timeout=10000)
+    target = locator.first
+    target.click(timeout=10000)
+    try:
+        target.wait_for(state="attached", timeout=2000)
+        if target.is_checked(timeout=2000):
+            return
+    except Exception:
+        pass
+
+    try:
+        page.locator(f"label[for={json.dumps(option.input_id)}]").first.click(timeout=3000)
+        if target.is_checked(timeout=2000):
+            return
+    except Exception:
+        pass
+
+    try:
+        page.evaluate(
+            """
+            (inputId) => {
+              const input = document.getElementById(inputId);
+              if (!input) return false;
+              input.click();
+              input.dispatchEvent(new Event('input', { bubbles: true }));
+              input.dispatchEvent(new Event('change', { bubbles: true }));
+              return input.checked === true;
+            }
+            """,
+            option.input_id,
+        )
+        if target.is_checked(timeout=2000):
+            return
+    except Exception:
+        pass
+
+    raise RuntimeError(f"Clicked option but it did not become selected: {option.input_id}")
 
 
 def confirm_click(suggestion: AnswerSuggestion, option: PageOption) -> bool:
@@ -270,6 +481,19 @@ def contains_submit_controls(page) -> bool:
         except Exception:
             continue
     return False
+
+
+def is_transient_navigation_error(message: str) -> bool:
+    lowered = str(message or "").lower()
+    return any(
+        marker in lowered
+        for marker in (
+            "execution context was destroyed",
+            "most likely because of a navigation",
+            "target closed",
+            "frame was detached",
+        )
+    )
 
 
 def extract_score(page) -> tuple[str, str]:
@@ -295,6 +519,8 @@ def extract_score(page) -> tuple[str, str]:
             """
         )
     except Exception as exc:
+        if is_transient_navigation_error(str(exc)):
+            return "", "score_not_found"
         return "", f"score_read_failed: {exc}"
     if score:
         return str(score), "score_found"
@@ -303,7 +529,7 @@ def extract_score(page) -> tuple[str, str]:
 
 def is_result_or_review_page(page) -> bool:
     lowered = page.url.lower()
-    if any(marker in lowered for marker in ("review.php", "view.php", "summary.php")):
+    if any(marker in lowered for marker in ("review.php", "view.php")):
         return True
     try:
         text = page.locator("body").inner_text(timeout=1000)
@@ -312,20 +538,37 @@ def is_result_or_review_page(page) -> bool:
     return any(marker in text for marker in ("分數", "成績", "得分", "作答完成", "檢閱", "Score", "Grade"))
 
 
-def wait_for_score_page(page, timeout_seconds: int, poll_seconds: int) -> tuple[str, str]:
+def wait_for_score_page(page, timeout_seconds: int, poll_seconds: int, start_url: str = "") -> tuple[str, str]:
     deadline = datetime.now().timestamp() + timeout_seconds
     last_status = "score_not_found"
+    last_url = ""
+    saw_submit_flow = False
+    normalized_start_url = (start_url or "").strip()
     while datetime.now().timestamp() < deadline:
         try:
             page.wait_for_load_state("networkidle", timeout=1500)
         except PlaywrightTimeoutError:
             pass
+        current_url = page.url
+        lowered_url = current_url.lower()
+        if current_url != last_url:
+            last_url = current_url
+            if normalized_start_url and current_url != normalized_start_url:
+                saw_submit_flow = True
+            if "summary.php" in lowered_url:
+                saw_submit_flow = True
+                print("偵測到測驗確認頁，請繼續在瀏覽器手動按「完成作答」並確認提交。")
         score, status = extract_score(page)
-        if status == "score_found":
+        if status == "score_found" and "summary.php" not in lowered_url and (
+            saw_submit_flow or not normalized_start_url or current_url != normalized_start_url
+        ):
             return score, status
-        last_status = status
-        if is_result_or_review_page(page):
-            return "", "score_not_found"
+        if status == "score_found":
+            last_status = "score_found_before_submit"
+        else:
+            last_status = status
+        if status.startswith("score_read_failed") and not is_transient_navigation_error(status):
+            return "", status
         try:
             page.wait_for_timeout(max(1, poll_seconds) * 1000)
         except Exception:
@@ -344,10 +587,12 @@ def wait_for_manual_submit_and_score(page, quiz_dir: Path, args) -> ApplyResult 
     score = ""
     score_status = "score_read_skipped"
     if args.read_score_after_submit:
+        start_url = page.url
         score, score_status = wait_for_score_page(
             page,
             timeout_seconds=args.score_wait_seconds,
             poll_seconds=args.score_poll_seconds,
+            start_url=start_url,
         )
         if score_status == "score_found":
             print(f"本測驗分數：{score}")
@@ -370,11 +615,12 @@ def wait_for_manual_submit_and_score(page, quiz_dir: Path, args) -> ApplyResult 
     )
 
 
-def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
-    answers_path = quiz_dir / "quiz_answers.json"
+def apply_one_quiz(page, answers_path: Path, args) -> list[ApplyResult]:
+    quiz_dir = answers_path.parent
     suggestions = load_answer_suggestions(answers_path)
     quiz_url = load_quiz_url(quiz_dir)
     print("")
+    print(f"Using answer file: {answers_path.name}")
     print(f"Opening quiz page: {quiz_url}")
     goto_with_wait(page, quiz_url)
     try:
@@ -383,12 +629,34 @@ def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
         pass
 
     options = extract_page_options(page)
+    profiles = extract_question_input_profiles(page)
     print(f"Found {len(options)} selectable option(s) on page.")
+    open_ended_count = sum(1 for profile in profiles.values() if profile.open_input_count > 0 and profile.choice_count == 0)
+    if open_ended_count:
+        print(f"Found {open_ended_count} open-ended/non-choice question(s). These will be skipped.")
     if contains_submit_controls(page):
         print("Submit controls are present on this page. This tool will not click them.")
 
     results: list[ApplyResult] = []
+    skipped_open_ended = False
+    applied_choice_answer = False
     for suggestion in suggestions:
+        if args.skip_open_ended and is_open_ended_question(suggestion.id, profiles):
+            print(f"Question {suggestion.id}: skipped open-ended/non-choice question.")
+            skipped_open_ended = True
+            results.append(
+                ApplyResult(
+                    quiz_dir=str(quiz_dir),
+                    question_id=suggestion.id,
+                    answer=suggestion.answer,
+                    confidence=suggestion.confidence,
+                    status="skipped_open_ended",
+                    dry_run=args.dry_run,
+                    rationale=suggestion.rationale,
+                    note="Open-ended/non-choice question detected. The tool does not auto-fill free-response answers.",
+                )
+            )
+            continue
         matched, note = choose_unique_match(
             suggestion,
             options,
@@ -397,13 +665,19 @@ def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
         )
         if matched is None:
             print(f"Question {suggestion.id}: needs manual review ({note})")
+            if args.skip_open_ended and "no selectable options" in note.lower():
+                skipped_open_ended = True
+                status = "skipped_open_ended"
+                note = "No selectable options found; treated as open-ended/non-choice and skipped."
+            else:
+                status = "needs_manual_review"
             results.append(
                 ApplyResult(
                     quiz_dir=str(quiz_dir),
                     question_id=suggestion.id,
                     answer=suggestion.answer,
                     confidence=suggestion.confidence,
-                    status="needs_manual_review",
+                    status=status,
                     dry_run=args.dry_run,
                     rationale=suggestion.rationale,
                     note=note,
@@ -433,6 +707,8 @@ def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
                     status = "click_failed"
                     note = str(exc)
                     print(f"Click failed: {exc}")
+        if status in {"would_click", "clicked"}:
+            applied_choice_answer = True
 
         results.append(
             ApplyResult(
@@ -449,6 +725,24 @@ def apply_one_quiz(page, quiz_dir: Path, args) -> list[ApplyResult]:
                 note=note,
             )
         )
+    if skipped_open_ended and args.skip_open_ended and not applied_choice_answer:
+        print("")
+        print("Skipped open-ended/non-choice question(s), and no selectable answers were applied. Continuing to next quiz.")
+        results.append(
+            ApplyResult(
+                quiz_dir=str(quiz_dir),
+                question_id="__quiz_skip_open_ended__",
+                answer="",
+                confidence=0.0,
+                status="skipped_quiz_due_to_open_ended",
+                dry_run=args.dry_run,
+                note="Skipped waiting for manual submission because this quiz contains open-ended/non-choice questions.",
+                final_url=page.url,
+                score_status="score_read_skipped",
+            )
+        )
+        return results
+
     submission_result = wait_for_manual_submit_and_score(page, quiz_dir, args)
     if submission_result is not None:
         results.append(submission_result)
@@ -511,6 +805,15 @@ def main() -> int:
     parser.add_argument("--score-poll-seconds", type=int, default=3, help="Seconds between score-page checks.")
     parser.add_argument("--min-confidence", type=float, default=0.6, help="Minimum AI confidence required before matching.")
     parser.add_argument("--match-threshold", type=float, default=0.62, help="Minimum text match score required before clicking.")
+    parser.add_argument("--skip-open-ended", action=argparse.BooleanOptionalAction, default=True, help="Skip open-ended/non-choice questions and continue to the next quiz. Default: true.")
+    parser.add_argument(
+        "--answer-source",
+        choices=["quiz_answers", "answer_only_latest", "answer_only_provider"],
+        default="quiz_answers",
+        help="Which local answer file to apply. Default: quiz_answers.",
+    )
+    parser.add_argument("--answer-provider", help="Provider/provider_slug to use with --answer-source answer_only_provider.")
+    parser.add_argument("--answer-model", help="Model to use with --answer-source answer_only_provider.")
     args = parser.parse_args()
 
     config = load_config()
@@ -526,9 +829,9 @@ def main() -> int:
         print(str(exc))
         return 1
 
-    answer_files = find_answer_files(content_root)
+    answer_files = find_answer_files(content_root, args)
     if not answer_files:
-        print(f"No quiz_answers.json files found under: {content_root}")
+        print(f"No matching quiz answer files found under: {content_root}")
         return 1
 
     print(f"Found {len(answer_files)} quiz answer file(s).")
@@ -537,11 +840,11 @@ def main() -> int:
         browser, context = launch_context(playwright, config, use_session=True)
         page = context.new_page()
         for answers_path in answer_files:
-            quiz_dir = answers_path.parent
             try:
-                all_results.extend(apply_one_quiz(page, quiz_dir, args))
+                all_results.extend(apply_one_quiz(page, answers_path, args))
                 write_logs(content_root, all_results)
             except Exception as exc:
+                quiz_dir = answers_path.parent
                 print(f"Skipping quiz due to error: {quiz_dir}")
                 print(f"Reason: {exc}")
                 all_results.append(

@@ -12,6 +12,7 @@ TOOL_MODULES = {
     "inspect_week_quizzes": "inspect_week_quizzes",
     "qa_quiz_navigation": "qa_quiz_navigation",
     "transcribe_youtube": "transcribe_youtube",
+    "compare_quiz_answers": "compare_quiz_answers",
     "apply_quiz_answers": "apply_quiz_answers",
 }
 

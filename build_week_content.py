@@ -11,11 +11,13 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -102,6 +104,24 @@ class AiSolverConfig:
     evidence_count: int = 5
 
 
+def looks_like_local_path(value: str) -> bool:
+    text = str(value or "").strip().strip('"').strip("'")
+    if not text:
+        return False
+    if re.match(r"^[A-Za-z]:[\\/]", text):
+        return True
+    if text.startswith(("/", "\\")):
+        return True
+    return "\\" in text or ("/" in text and not text.startswith(("http://", "https://")))
+
+
+def validate_api_key(value: str, provider: str = "AI") -> str:
+    api_key = str(value or "").strip()
+    if looks_like_local_path(api_key):
+        raise ValueError(f"{provider} API key looks like a local file path. Please replace AI_API_KEY in .env with a real API key.")
+    return api_key
+
+
 def latest_week_dir(config: dict) -> Path:
     course = slugify(config.get("course_name", "ewant-course"))
     root = ROOT / config.get("output_dir", "data/courses") / course
@@ -115,13 +135,29 @@ def run_step(command: list[str]) -> None:
     print("")
     print("Running:")
     print(" ".join(command))
+    started = time.perf_counter()
     try:
         subprocess.run(command, cwd=ROOT, check=True)
     except subprocess.CalledProcessError as exc:
+        elapsed = time.perf_counter() - started
         print("")
+        print(f"Step elapsed: {format_duration(elapsed)}")
         print(f"Step failed with exit code {exc.returncode}:")
         print(" ".join(command))
         raise SystemExit(exc.returncode) from exc
+    elapsed = time.perf_counter() - started
+    print(f"Step elapsed: {format_duration(elapsed)}")
+
+
+def format_duration(seconds: float) -> str:
+    total = max(0, int(round(seconds)))
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes}m {secs}s"
+    if minutes:
+        return f"{minutes}m {secs}s"
+    return f"{secs}s"
 
 
 def script_command(script_name: str, *args: str) -> list[str]:
@@ -136,6 +172,40 @@ def safe_slug(value: str) -> str:
     return slugify(value).strip("-") or "item"
 
 
+PRESERVED_CONTENT_PATTERNS = (
+    "quiz_answers.md",
+    "quiz_answers.json",
+    "quiz_answers_only_*.md",
+    "quiz_answers_only_*.json",
+    "quiz_answers_compare.md",
+    "quiz_answers_compare.json",
+    "quiz_answers_index.md",
+    "quiz_answers_compare_index.md",
+    "apply_quiz_answers_log.md",
+    "apply_quiz_answers_log.json",
+)
+
+
+def collect_preserved_content_files(content_root: Path) -> dict[Path, str]:
+    if not content_root.exists():
+        return {}
+    preserved: dict[Path, str] = {}
+    for pattern in PRESERVED_CONTENT_PATTERNS:
+        for path in content_root.rglob(pattern):
+            if path.is_file():
+                preserved[path.relative_to(content_root)] = path.read_text(encoding="utf-8")
+    return preserved
+
+
+def restore_preserved_content_files(content_root: Path, preserved: dict[Path, str]) -> None:
+    for relative_path, text in preserved.items():
+        target = content_root / relative_path
+        if target.exists():
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+
 def organize_outputs(week_dir: Path, transcripts_dir: Path, week_keyword: str) -> Path:
     video_sources_path = week_dir / "video_sources.json"
     if not video_sources_path.exists():
@@ -143,6 +213,7 @@ def organize_outputs(week_dir: Path, transcripts_dir: Path, week_keyword: str) -
 
     section_by_url = load_section_map(week_dir / "course_map.md", week_keyword)
     content_root = week_dir / "content" / safe_slug(week_keyword)
+    preserved_files = collect_preserved_content_files(content_root)
     if content_root.exists():
         shutil.rmtree(content_root)
     content_root.mkdir(parents=True, exist_ok=True)
@@ -189,6 +260,7 @@ def organize_outputs(week_dir: Path, transcripts_dir: Path, week_keyword: str) -
 
     (content_root / "index.md").write_text("\n".join(index_lines), encoding="utf-8")
     organize_quiz_outputs(week_dir, content_root, week_keyword)
+    restore_preserved_content_files(content_root, preserved_files)
     return content_root
 
 
@@ -764,11 +836,12 @@ class AiTranscriptSolver:
 def config_from_env(model: str | None = None, evidence_count: int = 5) -> AiSolverConfig:
     load_dotenv(ROOT / ".env")
     api_type = normalize_ai_api_type(os.environ.get("AI_API_TYPE", DEFAULT_AI_API_TYPE))
-    api_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    api_key = (os.environ.get("AI_API_KEY") or os.environ.get("OPENAI_API_KEY") or "").strip()
     if api_type == "gemini":
-        api_key = os.environ.get("GEMINI_API_KEY", "").strip() or api_key
+        api_key = (os.environ.get("GEMINI_API_KEY") or "").strip() or api_key
     if not api_key:
-        raise ValueError("OPENAI_API_KEY is not set. Put it in ewant-helper\\.env. For Gemini, GEMINI_API_KEY is also supported.")
+        raise ValueError("AI API Key is not set. Put AI_API_KEY in ewant-helper\\.env. For Gemini, GEMINI_API_KEY is also supported.")
+    api_key = validate_api_key(api_key)
     default_base_url = DEFAULT_GEMINI_BASE_URL if api_type == "gemini" else DEFAULT_OPENAI_BASE_URL
     return AiSolverConfig(
         api_key=api_key,
@@ -954,25 +1027,56 @@ def call_openai_chat_api(config: AiSolverConfig, payload: dict[str, Any]) -> dic
 def call_gemini_api(config: AiSolverConfig, payload: dict[str, Any]) -> dict[str, Any]:
     model = urllib.parse.quote(config.model, safe="")
     url = f"{config.base_url}/models/{model}:generateContent?key={urllib.parse.quote(config.api_key, safe='')}"
-    request = urllib.request.Request(
-        url,
-        data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
-        method="POST",
-        headers={"Content-Type": "application/json"},
-    )
-    try:
-        with urllib.request.urlopen(request, timeout=90) as response:
-            response_json = json.loads(response.read().decode("utf-8"))
-    except urllib.error.HTTPError as error:
-        detail = error.read().decode("utf-8", errors="replace")
-        raise RuntimeError(f"Gemini API request failed: HTTP {error.code}: {detail}") from error
-    except urllib.error.URLError as error:
-        raise RuntimeError(f"Gemini API request failed: {error}") from error
+    response_json: dict[str, Any] | None = None
+    max_attempts = 5
+    for attempt in range(1, max_attempts + 1):
+        request = urllib.request.Request(
+            url,
+            data=json.dumps(payload, ensure_ascii=False).encode("utf-8"),
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                response_json = json.loads(response.read().decode("utf-8"))
+            break
+        except urllib.error.HTTPError as error:
+            detail = error.read().decode("utf-8", errors="replace")
+            if error.code == 429 and attempt < max_attempts:
+                retry_seconds = gemini_retry_delay_seconds(detail)
+                print(
+                    f"Gemini API quota/rate limit reached. Waiting {retry_seconds}s before retry "
+                    f"{attempt + 1}/{max_attempts}..."
+                )
+                time.sleep(retry_seconds)
+                continue
+            raise RuntimeError(f"Gemini API request failed: HTTP {error.code}: {detail}") from error
+        except urllib.error.URLError as error:
+            raise RuntimeError(f"Gemini API request failed: {error}") from error
+    if response_json is None:
+        raise RuntimeError("Gemini API request failed: no response")
     output_text = extract_json_text(extract_gemini_output_text(response_json))
     try:
         return json.loads(output_text)
     except json.JSONDecodeError as error:
         raise RuntimeError(f"Gemini response was not valid JSON: {output_text}") from error
+
+
+def gemini_retry_delay_seconds(detail: str) -> int:
+    try:
+        raw = json.loads(detail)
+        for item in raw.get("error", {}).get("details", []):
+            retry_delay = item.get("retryDelay") if isinstance(item, dict) else None
+            if isinstance(retry_delay, str):
+                match = re.match(r"^(\d+(?:\.\d+)?)s$", retry_delay.strip())
+                if match:
+                    return max(1, min(300, math.ceil(float(match.group(1))) + 2))
+    except Exception:
+        pass
+    match = re.search(r"retry in\s+(\d+(?:\.\d+)?)s", detail, flags=re.IGNORECASE)
+    if match:
+        return max(1, min(300, math.ceil(float(match.group(1))) + 2))
+    return 45
 
 
 def extract_output_text(response_json: dict[str, Any]) -> str:
@@ -1089,12 +1193,109 @@ def answers_to_markdown(answers: list[Answer]) -> str:
     return "\n".join(sections).strip() + "\n"
 
 
+def safe_filename_part(value: str) -> str:
+    cleaned = re.sub(r"[\\/:*?\"<>|]+", "-", value.strip())
+    cleaned = re.sub(r"\s+", "-", cleaned)
+    cleaned = re.sub(r"-{2,}", "-", cleaned).strip("-._")
+    return cleaned or "unknown"
+
+
+def infer_ai_provider(api_type: str, base_url: str, model: str, solver_name: str) -> tuple[str, str]:
+    if solver_name != "ai":
+        return "local", "Local"
+    lowered_api_type = (api_type or "").lower()
+    lowered_base_url = (base_url or "").lower()
+    lowered_model = (model or "").lower()
+    if lowered_api_type == "gemini" or "generativelanguage.googleapis.com" in lowered_base_url or lowered_model.startswith("gemini-"):
+        return "gemini", "Google Gemini"
+    if "deepseek" in lowered_base_url or lowered_model.startswith("deepseek-"):
+        return "deepseek", "DeepSeek"
+    if lowered_api_type == "openai_responses" or "api.openai.com" in lowered_base_url:
+        return "openai", "OpenAI"
+    return "custom", "Custom"
+
+
+def answer_only_payload(
+    answers: list[Answer],
+    quiz_path: Path,
+    provider_slug: str,
+    provider_name: str,
+    api_type: str,
+    model_name: str,
+    created_at: str,
+) -> dict[str, Any]:
+    return {
+        "kind": "quiz_answer_only",
+        "quiz_title": quiz_path.parent.name,
+        "quiz_json": str(quiz_path),
+        "provider": provider_name,
+        "provider_slug": provider_slug,
+        "api_type": api_type,
+        "model": model_name,
+        "created_at": created_at,
+        "answers": [
+            {
+                "question_id": answer.question.id,
+                "question_number": index,
+                "answer": answer.answer,
+            }
+            for index, answer in enumerate(answers, start=1)
+        ],
+    }
+
+
+def answer_only_to_markdown(payload: dict[str, Any]) -> str:
+    lines = [
+        "# 純答案輸出",
+        "",
+        f"- 測驗：{payload.get('quiz_title')}",
+        f"- AI 服務：{payload.get('provider')}",
+        f"- 模型：{payload.get('model')}",
+        f"- 建立時間：{payload.get('created_at')}",
+        "",
+        "## 答案",
+        "",
+    ]
+    for item in payload.get("answers", []):
+        lines.append(f"{item.get('question_number')}. {item.get('answer')}")
+    return "\n".join(lines).strip() + "\n"
+
+
+def write_answer_only_outputs(
+    quiz_path: Path,
+    answers: list[Answer],
+    provider_slug: str,
+    provider_name: str,
+    api_type: str,
+    model_name: str,
+    output_format: str,
+) -> list[Path]:
+    created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    timestamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+    model_slug = safe_filename_part(model_name)
+    provider_file_slug = safe_filename_part(provider_slug)
+    stem = f"quiz_answers_only_{provider_file_slug}_{model_slug}_{timestamp}"
+    payload = answer_only_payload(answers, quiz_path, provider_slug, provider_name, api_type, model_name, created_at)
+    written: list[Path] = []
+    if output_format in {"json", "both"}:
+        json_path = quiz_path.parent / f"{stem}.json"
+        json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        written.append(json_path)
+    if output_format in {"markdown", "both"}:
+        md_path = quiz_path.parent / f"{stem}.md"
+        md_path.write_text(answer_only_to_markdown(payload), encoding="utf-8")
+        written.append(md_path)
+    return written
+
+
 def solve_quizzes_for_content(
     content_root: Path,
     solver_name: str,
     ai_model: str | None,
     evidence_count: int,
     output_format: str,
+    export_answer_only: bool = False,
+    answer_only_output_format: str = "both",
 ) -> None:
     load_dotenv(ROOT / ".env")
 
@@ -1111,6 +1312,13 @@ def solve_quizzes_for_content(
         transcript_paths = find_transcript_files(section_dir)
         if not transcript_paths:
             print(f"Skipping quiz without transcripts: {quiz_path}")
+            rel = quiz_path.parent.relative_to(content_root).as_posix()
+            failed_count = sum(1 for path in section_dir.rglob("transcript.json") if is_failed_transcript(path))
+            if failed_count:
+                reason = f"no usable transcripts ({failed_count} transcript file(s) are marked failed)"
+            else:
+                reason = "no transcript files found"
+            answer_index_lines.append(f"- [{rel}] skipped: {reason}")
             continue
 
         print("")
@@ -1132,10 +1340,16 @@ def solve_quizzes_for_content(
             solver = AiTranscriptSolver(transcript, config=config)
             answers = solver.answer_all(questions)
             model_name = config.model
+            api_type = config.api_type
+            base_url = config.base_url
         else:
             solver = TranscriptSolver(transcript)
             answers = solver.answer_all(questions, evidence_count=evidence_count)
             model_name = "local"
+            api_type = "local"
+            base_url = ""
+
+        provider_slug, provider_name = infer_ai_provider(api_type, base_url, model_name, solver_name)
 
         if output_format in {"markdown", "both"}:
             md_path = quiz_path.parent / "quiz_answers.md"
@@ -1158,6 +1372,19 @@ def solve_quizzes_for_content(
                 }
             )
             json_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+
+        if export_answer_only:
+            written = write_answer_only_outputs(
+                quiz_path=quiz_path,
+                answers=answers,
+                provider_slug=provider_slug,
+                provider_name=provider_name,
+                api_type=api_type,
+                model_name=model_name,
+                output_format=answer_only_output_format,
+            )
+            for path in written:
+                print(f"已輸出純答案檔: {path}")
 
         rel = quiz_path.parent.relative_to(content_root).as_posix()
         answer_index_lines.append(f"- [{rel}]({rel}/quiz_answers.md)")
@@ -1199,29 +1426,66 @@ def main() -> int:
     parser.add_argument("--week-dir", type=Path, help="Existing week output folder. Defaults to latest.")
     parser.add_argument("--skip-fetch", action="store_true", help="Skip run_weekly.py --weekly.")
     parser.add_argument("--skip-video-sources", action="store_true", help="Skip inspect_week_videos.py.")
+    parser.add_argument(
+        "--fast-video-source-scan",
+        action="store_true",
+        help="Use fast DOM/HTML-only video source scanning. Recommended when the course videos are YouTube iframes.",
+    )
+    parser.add_argument("--video-source-workers", type=int, default=3, help="Number of video pages to inspect concurrently. Use 1 to disable parallel scanning.")
+    parser.add_argument("--reuse-video-sources", action=argparse.BooleanOptionalAction, default=True, help="Reuse existing video_sources.json when it already covers the selected week. Default: true.")
     parser.add_argument("--skip-mark-complete", action="store_true", help="Skip marking available week activities as complete before reading quizzes.")
     parser.add_argument("--skip-quizzes", action="store_true", help="Skip inspect_week_quizzes.py.")
     parser.add_argument("--run-quiz-navigation-qa", action="store_true", help="Click quiz navigation buttons and capture landing pages for QA.")
     parser.add_argument("--capture-question-pages", action="store_true", help="Capture full text if quiz navigation lands on a question page.")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip transcribe_youtube.py.")
-    parser.add_argument("--engine", choices=["openai", "whisper"], default="openai")
+    parser.add_argument("--engine", choices=["openai", "gemini", "whisper"], default="openai")
     parser.add_argument("--model", default="gpt-4o-mini-transcribe")
     parser.add_argument("--language", default="zh")
-    parser.add_argument("--wait-ms", default="1200")
+    parser.add_argument("--wait-ms", default="500")
     parser.add_argument("--chunk-seconds", default="300")
     parser.add_argument("--solve-quizzes", action="store_true", help="Generate local quiz answer suggestion files after content organization.")
     parser.add_argument("--quiz-solver", choices=["local", "ai"], default="ai", help="Quiz answer solver backend.")
     parser.add_argument("--quiz-ai-model", help="Override OPENAI_MODEL for AI quiz solving.")
     parser.add_argument("--quiz-evidence-count", type=int, default=5, help="Evidence chunks per quiz answer.")
     parser.add_argument("--quiz-output-format", choices=["markdown", "json", "both"], default="both", help="Quiz answer output format.")
+    parser.add_argument("--export-answer-only", action="store_true", help="Also write provider/model-specific answer-only files for AI comparison.")
+    parser.add_argument("--answer-only-output-format", choices=["markdown", "json", "both"], default="both", help="Answer-only output format.")
+    parser.add_argument("--compare-ai-answers", action="store_true", help="Compare local quiz_answers_only_*.json files after content organization.")
+    parser.add_argument("--compare-only", action="store_true", help="Only compare local answer-only files. Do not fetch, transcribe, solve, or apply answers.")
+    parser.add_argument("--compare-output-format", choices=["markdown", "json", "both"], default="both", help="AI answer comparison output format.")
     parser.add_argument("--apply-quiz-answers", action="store_true", help="Open quiz pages and assist selecting generated answer suggestions without submitting.")
     parser.add_argument("--apply-dry-run", action=argparse.BooleanOptionalAction, default=True, help="Only show intended answer clicks. Default: true.")
     parser.add_argument("--apply-require-confirm", action=argparse.BooleanOptionalAction, default=True, help="Ask before each real assisted click. Default: true.")
     parser.add_argument("--apply-pause-after-each-quiz", action=argparse.BooleanOptionalAction, default=True, help="Wait after each quiz so the user can manually submit. Default: true.")
     parser.add_argument("--apply-read-score-after-submit", action=argparse.BooleanOptionalAction, default=True, help="Automatically read score after the user manually submits. Default: true.")
+    parser.add_argument("--apply-skip-open-ended", action=argparse.BooleanOptionalAction, default=True, help="Skip open-ended/non-choice questions while applying answers. Default: true.")
+    parser.add_argument(
+        "--apply-answer-source",
+        choices=["quiz_answers", "answer_only_latest", "answer_only_provider"],
+        default="quiz_answers",
+        help="Which local answer file to use when applying answers.",
+    )
+    parser.add_argument("--apply-answer-provider", help="Provider/provider_slug to use with --apply-answer-source answer_only_provider.")
+    parser.add_argument("--apply-answer-model", help="Model to use with --apply-answer-source answer_only_provider.")
     args = parser.parse_args()
+    pipeline_started = time.perf_counter()
 
     config = load_config()
+    if args.compare_only:
+        week_dir = args.week_dir.resolve() if args.week_dir else latest_week_dir(config)
+        content_root = week_dir / "content" / safe_slug(args.week_keyword)
+        run_step(script_command(
+            "compare_quiz_answers.py",
+            "--week-keyword",
+            args.week_keyword,
+            "--content-root",
+            str(content_root),
+            "--output-format",
+            args.compare_output_format,
+        ))
+        print(f"Total elapsed: {format_duration(time.perf_counter() - pipeline_started)}")
+        return 0
+
     if not args.skip_fetch:
         if not configured_course_url(config):
             print("Error: config.json has not been configured yet.")
@@ -1232,6 +1496,7 @@ def main() -> int:
             print("")
             print("You can still run login first with:")
             print("  .\\.venv\\Scripts\\python.exe run_weekly.py --login")
+            print(f"Total elapsed: {format_duration(time.perf_counter() - pipeline_started)}")
             return 1
         run_step(script_command("run_weekly.py", "--weekly"))
 
@@ -1239,7 +1504,7 @@ def main() -> int:
     course_map = week_dir / "course_map.md"
 
     if not args.skip_video_sources:
-        run_step(script_command(
+        command = script_command(
             "inspect_week_videos.py",
             "--course-map",
             str(course_map),
@@ -1247,7 +1512,13 @@ def main() -> int:
             args.week_keyword,
             "--wait-ms",
             str(args.wait_ms),
-        ))
+            "--video-source-workers",
+            str(args.video_source_workers),
+        )
+        command.append("--reuse-video-sources" if args.reuse_video_sources else "--no-reuse-video-sources")
+        if args.fast_video_source_scan:
+            command.append("--fast-scan")
+        run_step(command)
 
     if not args.skip_mark_complete and (not args.skip_quizzes or args.run_quiz_navigation_qa):
         run_step(script_command(
@@ -1300,15 +1571,48 @@ def main() -> int:
         )
         run_step(command)
 
-    content_root = organize_outputs(week_dir, transcripts_dir, args.week_keyword)
+    content_root = week_dir / "content" / safe_slug(args.week_keyword)
+    needs_organize = (
+        not args.skip_video_sources
+        or not args.skip_quizzes
+        or args.run_quiz_navigation_qa
+        or not args.skip_transcribe
+        or args.solve_quizzes
+        or args.compare_ai_answers
+    )
+    if needs_organize:
+        organize_started = time.perf_counter()
+        content_root = organize_outputs(week_dir, transcripts_dir, args.week_keyword)
+        print(f"Organize outputs elapsed: {format_duration(time.perf_counter() - organize_started)}")
+    elif not content_root.exists():
+        print(f"Error: content folder not found: {content_root}")
+        print("Please run the first content collection / AI solving workflow before applying answers.")
+        print(f"Total elapsed: {format_duration(time.perf_counter() - pipeline_started)}")
+        return 1
+    else:
+        print(f"Using existing organized content: {content_root}")
     if args.solve_quizzes:
+        solve_started = time.perf_counter()
         solve_quizzes_for_content(
             content_root=content_root,
             solver_name=args.quiz_solver,
             ai_model=args.quiz_ai_model,
             evidence_count=args.quiz_evidence_count,
             output_format=args.quiz_output_format,
+            export_answer_only=args.export_answer_only,
+            answer_only_output_format=args.answer_only_output_format,
         )
+        print(f"Solve quizzes elapsed: {format_duration(time.perf_counter() - solve_started)}")
+    if args.compare_ai_answers:
+        run_step(script_command(
+            "compare_quiz_answers.py",
+            "--week-keyword",
+            args.week_keyword,
+            "--content-root",
+            str(content_root),
+            "--output-format",
+            args.compare_output_format,
+        ))
     if args.apply_quiz_answers:
         command = script_command(
             "apply_quiz_answers.py",
@@ -1321,9 +1625,16 @@ def main() -> int:
         command.append("--require-confirm" if args.apply_require_confirm else "--no-require-confirm")
         command.append("--pause-after-each-quiz" if args.apply_pause_after_each_quiz else "--no-pause-after-each-quiz")
         command.append("--read-score-after-submit" if args.apply_read_score_after_submit else "--no-read-score-after-submit")
+        command.append("--skip-open-ended" if args.apply_skip_open_ended else "--no-skip-open-ended")
+        command.extend(["--answer-source", args.apply_answer_source])
+        if args.apply_answer_provider:
+            command.extend(["--answer-provider", args.apply_answer_provider])
+        if args.apply_answer_model:
+            command.extend(["--answer-model", args.apply_answer_model])
         run_step(command)
     print(f"Organized content written to: {content_root}")
     print(f"Index: {content_root / 'index.md'}")
+    print(f"Total elapsed: {format_duration(time.perf_counter() - pipeline_started)}")
     return 0
 
 
