@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+from pathlib import Path
 import sys
 
 
@@ -17,7 +19,24 @@ TOOL_MODULES = {
 }
 
 
+def configure_playwright_browsers() -> None:
+    if os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
+        return
+
+    exe_dir = Path(sys.executable).resolve().parent
+    candidates = [
+        exe_dir / "ms-playwright",
+        exe_dir / "_internal" / "ms-playwright",
+    ]
+    for candidate in candidates:
+        if candidate.exists():
+            os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(candidate)
+            return
+
+
 def main() -> int:
+    configure_playwright_browsers()
+
     if len(sys.argv) >= 3 and sys.argv[1] == "--tool":
         tool_name = sys.argv[2]
         module_name = TOOL_MODULES.get(tool_name)

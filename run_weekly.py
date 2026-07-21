@@ -48,6 +48,10 @@ DEFAULT_LOGIN_REQUIRED_TEXT = [
 ]
 
 
+GENERAL_EWANT_URL = "https://www.ewant.org/"
+GENERAL_EWANT_LOGIN_URL = "https://www.ewant.org/login/index.php"
+
+
 @dataclass(frozen=True)
 class LinkItem:
     text: str
@@ -153,6 +157,10 @@ def is_logged_in(page: Page, config: dict) -> bool:
     if contains_any(text, required_markers):
         return False
     return bool(session_path(config).exists())
+
+
+def has_ewant_greeting(text: str) -> bool:
+    return "嗨，" in text or "嗨," in text
 
 
 def has_ewant_greeting(text: str) -> bool:
@@ -312,6 +320,67 @@ def click_relogin_if_present(page: Page, config: dict) -> bool:
     return False
 
 
+def is_cou_login_page(page: Page) -> bool:
+    parsed = urlparse(page.url)
+    host = parsed.netloc.lower()
+    path = parsed.path.lower()
+    return host.startswith("cou") and host.endswith(".ewant.org") and path.endswith("/login/index.php")
+
+
+def route_to_general_ewant_login(page: Page) -> bool:
+    if not is_cou_login_page(page):
+        return False
+
+    print("Course-site login page detected. Routing to the general eWant login page...")
+    home_selectors = [
+        "a[href='https://www.ewant.org/']:has(img[alt*='eWant login' i])",
+        "a[href='https://www.ewant.org/']:has(img[alt*='ewant' i])",
+        "a:has(img[alt*='eWant login' i])",
+        "a:has(img[alt*='ewant' i])",
+    ]
+    for selector in home_selectors:
+        locator = page.locator(selector)
+        try:
+            if locator.count() > 0 and locator.first.is_visible(timeout=1000):
+                print(f"Clicking eWant login image: {selector}")
+                locator.first.click(timeout=5000)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=15000)
+                except PlaywrightTimeoutError:
+                    pass
+                break
+        except Exception:
+            continue
+    else:
+        goto_with_wait(page, GENERAL_EWANT_URL)
+
+    login_selectors = [
+        "a[href='https://www.ewant.org/login/index.php']",
+        "a[href*='/login/index.php']:has-text('登入')",
+        "a:has-text('登入')",
+        "a:has-text('Login')",
+        "a:has-text('Log in')",
+    ]
+    for selector in login_selectors:
+        locator = page.locator(selector)
+        try:
+            if locator.count() > 0 and locator.first.is_visible(timeout=2000):
+                print(f"Clicking general eWant login link: {selector}")
+                locator.first.click(timeout=5000)
+                try:
+                    page.wait_for_load_state("networkidle", timeout=15000)
+                except PlaywrightTimeoutError:
+                    pass
+                print(f"Current URL after general eWant login routing: {page.url}")
+                return True
+        except Exception:
+            continue
+
+    goto_with_wait(page, GENERAL_EWANT_LOGIN_URL)
+    print(f"Current URL after direct general eWant login navigation: {page.url}")
+    return True
+
+
 def click_target_course_if_present(page: Page, config: dict) -> bool:
     target_name = str(config.get("target_course_name", "")).strip()
     keyword_groups = []
@@ -459,6 +528,7 @@ def manual_login(config: dict) -> None:
         page = context.new_page()
         login_start_url = configured_course_url(config) or config["ewant_url"]
         goto_with_wait(page, login_start_url)
+        route_to_general_ewant_login(page)
         print("A browser window is open. Please log in to ewant manually.")
         print("Complete CAPTCHA/MFA if needed. Do not close the browser.")
         print(f"Login started at: {login_start_url}")
@@ -857,6 +927,7 @@ def weekly_run(config: dict) -> Path:
         goto_with_wait(page, course_url)
         print(f"Current URL after navigation: {page.url}")
         if "login" in page.url.lower():
+            route_to_general_ewant_login(page)
             click_relogin_if_present(page, config)
 
         if not is_logged_in(page, config):

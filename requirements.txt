@@ -4,4 +4,5 @@ markdownify>=0.12.1
 python-dotenv>=1.0.0
 openai>=1.0.0
 yt-dlp>=2025.1.0
+youtube-transcript-api>=0.6.2
 imageio-ffmpeg>=0.5.1

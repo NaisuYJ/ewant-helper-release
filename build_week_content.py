@@ -1438,6 +1438,9 @@ def main() -> int:
     parser.add_argument("--run-quiz-navigation-qa", action="store_true", help="Click quiz navigation buttons and capture landing pages for QA.")
     parser.add_argument("--capture-question-pages", action="store_true", help="Capture full text if quiz navigation lands on a question page.")
     parser.add_argument("--skip-transcribe", action="store_true", help="Skip transcribe_youtube.py.")
+    parser.add_argument("--caption-languages", default="zh-Hant,zh-TW,zh,zh-Hans,en", help="Comma-separated YouTube caption language priority.")
+    parser.add_argument("--skip-captions", action="store_true", help="Skip YouTube caption lookup and transcribe from downloaded audio directly.")
+    parser.add_argument("--allow-audio-download", action=argparse.BooleanOptionalAction, default=True, help="Download YouTube audio and transcribe when captions are unavailable. Default: true.")
     parser.add_argument("--engine", choices=["openai", "gemini", "whisper"], default="openai")
     parser.add_argument("--model", default="gpt-4o-mini-transcribe")
     parser.add_argument("--language", default="zh")
@@ -1560,6 +1563,8 @@ def main() -> int:
             str(video_sources),
             "--output-dir",
             str(transcripts_dir),
+            "--caption-languages",
+            args.caption_languages,
             "--engine",
             args.engine,
             "--model",
@@ -1569,6 +1574,9 @@ def main() -> int:
             "--chunk-seconds",
             str(args.chunk_seconds),
         )
+        if args.skip_captions:
+            command.append("--skip-captions")
+        command.append("--allow-audio-download" if args.allow_audio_download else "--no-allow-audio-download")
         run_step(command)
 
     content_root = week_dir / "content" / safe_slug(args.week_keyword)

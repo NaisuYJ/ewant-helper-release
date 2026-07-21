@@ -189,6 +189,8 @@ class WorkflowOptions:
         self.quiz_navigation = True
         self.question_pages = True
         self.transcribe = True
+        self.prefer_youtube_captions = True
+        self.allow_audio_download = True
         self.solve_quizzes = True
         self.export_answer_only = True
         self.compare_ai_answers = False
@@ -237,6 +239,8 @@ def build_full_workflow_command(
         command.append("--skip-transcribe")
     command.extend(
         [
+            "--caption-languages",
+            "zh-Hant,zh-TW,zh,zh-Hans,en",
             "--engine",
             transcribe_engine or DEFAULT_TRANSCRIBE_ENGINE,
             "--model",
@@ -247,6 +251,9 @@ def build_full_workflow_command(
             "300",
         ]
     )
+    if not options.prefer_youtube_captions:
+        command.append("--skip-captions")
+    command.append("--allow-audio-download" if options.allow_audio_download else "--no-allow-audio-download")
     if options.solve_quizzes:
         command.extend(["--solve-quizzes", "--quiz-solver", "ai", "--quiz-output-format", "both"])
     if options.export_answer_only:
@@ -312,6 +319,8 @@ class EwantHelperGui:
         self.elapsed_summary = StringVar(value="尚未執行流程")
         self.answer_source_label = StringVar(value="一般 quiz_answers.json（最後一次完整答案）")
         self.video_source_workers = StringVar(value="3")
+        self.workflow_options_expanded = False
+        self.workflow_options_toggle_text = StringVar(value="顯示勾選功能 ▼")
         self.answer_source_map: dict[str, tuple[str, str, str]] = {
             self.answer_source_label.get(): ("quiz_answers", "", "")
         }
@@ -495,6 +504,9 @@ class EwantHelperGui:
     def _workflow_section(self, parent: ttk.Frame) -> None:
         box = ttk.LabelFrame(parent, text="完整流程功能勾選", padding=10)
         box.pack(fill=tk.X, pady=(0, 10))
+        box.columnconfigure(0, weight=1)
+        box.columnconfigure(1, weight=1)
+
         preset_row = ttk.Frame(box)
         preset_row.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
         preset_row.columnconfigure(0, weight=1)
@@ -525,7 +537,9 @@ class EwantHelperGui:
             ("fast_video_source_scan", "快速擷取影片來源（YouTube iframe）", True),
             ("reuse_video_sources", "已有影片來源時直接重用", True),
             ("mark_complete", "自動標記該週活動完成", True),
-            ("transcribe", "下載音訊並使用所選 AI 轉錄", True),
+            ("transcribe", "產生影片逐字稿", True),
+            ("prefer_youtube_captions", "優先使用 YouTube 內建字幕", True),
+            ("allow_audio_download", "找不到字幕時下載音訊轉錄", True),
             ("quizzes", "擷取測驗首頁", True),
             ("quiz_navigation", "擷取測驗題目頁", True),
             ("question_pages", "擷取圖片題與題目頁內容", True),
@@ -559,12 +573,18 @@ class EwantHelperGui:
         worker_spin.bind("<KeyRelease>", lambda _event: self.refresh_command_preview())
         ttk.Label(video_worker_row, text="建議 3；不穩時改 1。", foreground="#555555").grid(row=0, column=2, sticky="w")
 
-        row = 3
+        self.workflow_checks_body = ttk.Frame(box)
+        self.workflow_checks_body.grid(row=3, column=0, columnspan=2, sticky="ew")
+        self.workflow_checks_body.columnconfigure(0, weight=1)
+        self.workflow_checks_body.columnconfigure(1, weight=1)
+        checks_body = self.workflow_checks_body
+
+        row = 0
         for index, (key, text, default) in enumerate(primary_items):
             var = BooleanVar(value=default)
             self.vars[key] = var
             command = self.on_apply_options_changed if key == "apply_answers" else self.refresh_command_preview
-            check = ttk.Checkbutton(box, text=text, variable=var, command=command)
+            check = ttk.Checkbutton(checks_body, text=text, variable=var, command=command)
             check.grid(
                 row=row + index,
                 column=0,
@@ -575,7 +595,7 @@ class EwantHelperGui:
             )
             self.option_checks[key] = check
         row += len(primary_items)
-        ttk.Label(box, text="輔助點選答案設定", foreground="#555555").grid(
+        ttk.Label(checks_body, text="輔助點選答案設定", foreground="#555555").grid(
             row=row,
             column=0,
             columnspan=2,
@@ -586,7 +606,7 @@ class EwantHelperGui:
         for index, (key, text, default) in enumerate(apply_option_items):
             var = BooleanVar(value=default)
             self.vars[key] = var
-            check = ttk.Checkbutton(box, text=f"  {text}", variable=var, command=self.refresh_command_preview)
+            check = ttk.Checkbutton(checks_body, text=f"  {text}", variable=var, command=self.refresh_command_preview)
             check.grid(
                 row=row + index,
                 column=0,
@@ -597,15 +617,23 @@ class EwantHelperGui:
             )
             self.option_checks[key] = check
         row += len(apply_option_items)
-        ttk.Label(box, text="安全提醒：本工具不會自動提交測驗；請在瀏覽器手動按下一步與完成作答。", foreground="#a80000").grid(
+        ttk.Label(checks_body, text="安全提醒：本工具不會自動提交測驗；請在瀏覽器手動按下一步與完成作答。", foreground="#a80000").grid(
             row=row,
             column=0,
             columnspan=2,
             sticky="w",
             pady=(8, 0),
         )
-        box.columnconfigure(0, weight=1)
-        box.columnconfigure(1, weight=1)
+        self.workflow_toggle_label = ttk.Label(
+            box,
+            textvariable=self.workflow_options_toggle_text,
+            anchor="center",
+            cursor="hand2",
+            foreground="#444444",
+        )
+        self.workflow_toggle_label.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+        self.workflow_toggle_label.bind("<Button-1>", lambda _event: self.toggle_workflow_options())
+        self.workflow_checks_body.grid_remove()
         self.sync_apply_option_state()
 
     def _action_section(self, parent: ttk.Frame) -> None:
@@ -820,6 +848,18 @@ class EwantHelperGui:
             self.answer_source_label.set(labels[0])
         self.refresh_command_preview()
 
+    def toggle_workflow_options(self) -> None:
+        self.workflow_options_expanded = not self.workflow_options_expanded
+        body = getattr(self, "workflow_checks_body", None)
+        if body is None:
+            return
+        if self.workflow_options_expanded:
+            body.grid(row=3, column=0, columnspan=2, sticky="ew")
+            self.workflow_options_toggle_text.set("收合勾選功能 ▲")
+        else:
+            body.grid_remove()
+            self.workflow_options_toggle_text.set("顯示勾選功能 ▼")
+
     def sync_apply_option_state(self) -> None:
         apply_var = self.vars.get("apply_answers")
         apply_enabled = bool(apply_var.get()) if apply_var is not None else True
@@ -854,6 +894,8 @@ class EwantHelperGui:
                 "quiz_navigation": True,
                 "question_pages": True,
                 "solve_quizzes": True,
+                "prefer_youtube_captions": True,
+                "allow_audio_download": True,
                 "export_answer_only": True,
                 "compare_ai_answers": False,
                 "compare_only": False,
@@ -880,6 +922,8 @@ class EwantHelperGui:
                 "quiz_navigation": False,
                 "question_pages": False,
                 "solve_quizzes": True,
+                "prefer_youtube_captions": True,
+                "allow_audio_download": True,
                 "export_answer_only": True,
                 "compare_ai_answers": False,
                 "compare_only": False,
@@ -907,6 +951,8 @@ class EwantHelperGui:
                 "quiz_navigation": False,
                 "question_pages": False,
                 "solve_quizzes": False,
+                "prefer_youtube_captions": True,
+                "allow_audio_download": True,
                 "export_answer_only": False,
                 "compare_ai_answers": False,
                 "compare_only": False,
@@ -985,24 +1031,31 @@ class EwantHelperGui:
     def run_transcribe_only(self) -> None:
         if not self.save_settings():
             return
+        options = self.current_options()
+        command = script_command(
+            "transcribe_youtube.py",
+            "--sources-json",
+            str(self.latest_week_dir() / "video_sources.json"),
+            "--output-dir",
+            str(self.latest_week_dir() / "transcripts_youtube"),
+            "--caption-languages",
+            "zh-Hant,zh-TW,zh,zh-Hans,en",
+            "--engine",
+            self.transcribe_engine.get().strip() or DEFAULT_TRANSCRIBE_ENGINE,
+            "--model",
+            self.transcribe_model.get().strip() or DEFAULT_TRANSCRIBE_MODEL,
+            "--language",
+            "zh",
+            "--chunk-seconds",
+            "300",
+        )
+        if not options.prefer_youtube_captions:
+            command.append("--skip-captions")
+        command.append("--allow-audio-download" if options.allow_audio_download else "--no-allow-audio-download")
         self.start_process(
             CommandSpec(
                 "只轉錄影片",
-                script_command(
-                    "transcribe_youtube.py",
-                    "--sources-json",
-                    str(self.latest_week_dir() / "video_sources.json"),
-                    "--output-dir",
-                    str(self.latest_week_dir() / "transcripts_youtube"),
-                    "--engine",
-                    self.transcribe_engine.get().strip() or DEFAULT_TRANSCRIBE_ENGINE,
-                    "--model",
-                    self.transcribe_model.get().strip() or DEFAULT_TRANSCRIBE_MODEL,
-                    "--language",
-                    "zh",
-                    "--chunk-seconds",
-                    "300",
-                ),
+                command,
                 load_score_after=False,
             )
         )

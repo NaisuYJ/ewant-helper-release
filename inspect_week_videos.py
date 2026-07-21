@@ -423,8 +423,6 @@ async def inspect_week_async(
             for task in asyncio.as_completed(tasks):
                 index, result = await task
                 results_by_index[index] = result
-                ordered_results = [results_by_index[item_index] for item_index in sorted(results_by_index)]
-                write_outputs(course_map.parent, course_map, week_keyword, ordered_results)
             await context.storage_state(path=str(storage))
         finally:
             await browser.close()
